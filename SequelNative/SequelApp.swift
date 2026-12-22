@@ -43,14 +43,21 @@ struct ChatWindow: View {
         case "agents": panel = .agents
         case "editor": panel = .editor
         case "history": compactColumn = .sidebar
-        case "channel", "members":
+        case "channel", "members", "mention":
           if let chat = store.chats.first {
             store.open(chat)
             if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "members" {
               panel = .participants
+            } else if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "mention" {
+              store.address(store.team.last)
+              typing = true
             }
           }
         default: break
+        }
+        if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] != nil {
+          let ready = URL.cachesDirectory.appending(path: "capture-ready")
+          try? Data().write(to: ready)
         }
       }
     #endif

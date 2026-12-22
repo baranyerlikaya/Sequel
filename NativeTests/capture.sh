@@ -20,14 +20,24 @@ r=[r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["name"]
 if not r: sys.exit("Install an iOS 26 Simulator runtime in Xcode.")
 print(max(r,key=lambda x:tuple(map(int,x["version"].split("."))))["identifier"])')
 bundle=app.sequel.capture
-xcodebuild -project Sequel.xcodeproj -scheme Sequel -configuration Debug \
+xcodebuild -quiet -project Sequel.xcodeproj -scheme Sequel -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work" \
   'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SEQUEL_CAPTURE' \
   PRODUCT_BUNDLE_IDENTIFIER="$bundle" CODE_SIGNING_ALLOWED=NO build
 app="$work/Build/Products/Debug-iphonesimulator/Sequel.app"
 capture() {
   local view=$1
+  local ready="$root/Library/Caches/capture-ready"
+  rm -f "$ready"
   SIMCTL_CHILD_SEQUEL_SCREEN="$view" xcrun simctl launch --terminate-running-process "$device" "$bundle" -AppleLanguages '(en)' -AppleLocale en_US
+  for _ in {1..60}; do
+    if [[ -e "$ready" ]]; then break; fi
+    sleep 1
+  done
+  if [[ ! -e "$ready" ]]; then
+    echo "Sequel did not open $view in 60 seconds." >&2
+    exit 1
+  fi
   sleep 3
   xcrun simctl io "$device" screenshot "$out/$family-$view.png"
   xcrun simctl terminate "$device" "$bundle"
@@ -48,13 +58,14 @@ print(next(x["identifier"] for x in json.load(sys.stdin)["devicetypes"] if x["na
   xcrun simctl bootstatus "$device" -b
   xcrun simctl ui "$device" appearance dark
   xcrun simctl install "$device" "$app"
+  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   capture start
   capture agents
   capture editor
   # Isolated, test-only user data. The app never installs these agents.
-  root=$(xcrun simctl get_app_container "$device" "$bundle" data)
   python3 NativeTests/sample_chat.py "$root/Library/Application Support/Conversations"
   capture channel
+  capture mention
   capture members
   capture history
   cleanup
