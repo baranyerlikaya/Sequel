@@ -1,0 +1,48 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  A10000000000000000000001 = {
+   isa = PBXProject;
+   attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 2600; };
+   buildConfigurationList = A10000000000000000000002;
+   developmentRegion = en;
+   knownRegions = (en, Base);
+   mainGroup = A10000000000000000000003;
+   preferredProjectObjectVersion = 77;
+   productRefGroup = A10000000000000000000004;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (A10000000000000000000005);
+  };
+  A10000000000000000000002 = { isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000C, A1000000000000000000000D); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A10000000000000000000003 = { isa = PBXGroup; children = (A10000000000000000000010, A10000000000000000000006, A10000000000000000000004); sourceTree = "<group>"; };
+  A10000000000000000000004 = { isa = PBXGroup; children = (A10000000000000000000007); name = Products; sourceTree = "<group>"; };
+  A10000000000000000000005 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = A10000000000000000000008;
+   buildPhases = (A10000000000000000000009, A1000000000000000000000A, A1000000000000000000000B);
+   buildRules = ();
+   dependencies = ();
+   fileSystemSynchronizedGroups = (A10000000000000000000006);
+   name = Sequel;
+   productName = Sequel;
+   productReference = A10000000000000000000007;
+   productType = "com.apple.product-type.application";
+  };
+  A10000000000000000000006 = { isa = PBXFileSystemSynchronizedRootGroup; path = SequelNative; sourceTree = "<group>"; };
+  A10000000000000000000007 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Sequel.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  A10000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000E, A1000000000000000000000F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  A10000000000000000000009 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A1000000000000000000000A = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A1000000000000000000000B = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  A1000000000000000000000C = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 26.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; ENABLE_TESTABILITY = YES; }; };
+  A1000000000000000000000D = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 26.0; SWIFT_COMPILATION_MODE = wholemodule; }; };
+  A1000000000000000000000E = { isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = A10000000000000000000010; buildSettings = {}; };
+  A1000000000000000000000F = { isa = XCBuildConfiguration; name = Release; baseConfigurationReference = A10000000000000000000010; buildSettings = {}; };
+  A10000000000000000000010 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Sequel.xcconfig; sourceTree = "<group>"; };
+ };
+ rootObject = A10000000000000000000001;
+}

@@ -1,0 +1,119 @@
+import Foundation
+import FoundationModels
+import Security
+
+enum Keychain {
+  private static func query(_ endpoint: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "Sequel.chat",
+      kSecAttrAccount as String: endpoint,
+    ]
+  }
+
+  static func read(_ endpoint: String) throws -> String {
+    var request = query(endpoint)
+    request[kSecReturnData as String] = true
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(request as CFDictionary, &item)
+    if status == errSecItemNotFound { return "" }
+    guard status == errSecSuccess, let data = item as? Data else { throw ChatFailure.key }
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  static func save(_ key: String, for endpoint: String) throws {
+    var request = query(endpoint)
+    let status: OSStatus
+    if key.isEmpty {
+      status = SecItemDelete(request as CFDictionary)
+      if status == errSecItemNotFound { return }
+    } else {
+      let attrs = [kSecValueData as String: Data(key.utf8)]
+      let update = SecItemUpdate(request as CFDictionary, attrs as CFDictionary)
+      if update == errSecItemNotFound {
+        request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        request[kSecValueData as String] = Data(key.utf8)
+        status = SecItemAdd(request as CFDictionary, nil)
+      } else {
+        status = update
+      }
+    }
+    guard status == errSecSuccess else { throw ChatFailure.key }
+  }
+}
+
+enum ChatFailure: LocalizedError {
+  case key, unavailable, photo, connection
+  case response(Int)
+  case empty
+  var errorDescription: String? {
+    switch self {
+    case .key: String(localized: "Couldn’t access the saved key.")
+    case .unavailable:
+      String(localized: "Apple Intelligence is unavailable. Choose a connected model in Settings.")
+    case .photo: String(localized: "Choose a connected vision model for photos.")
+    case .connection: String(localized: "Enter an HTTPS base URL and model in Settings.")
+    case .response(let code):
+      String(localized: "The server returned HTTP \(code). Check your model and key.")
+    case .empty: String(localized: "No text received. Try again.")
+    }
+  }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URL, completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+enum Reply {
+  static func stream(
+    _ chat: Chat, using service: Connection?, agent: Agent?,
+    update: @escaping @MainActor (String) -> Void
+  ) async throws -> String {
+    var answer = ""
+    if let service {
+      guard let url = service.url else { throw ChatFailure.connection }
+      var request = URLRequest(url: url)
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      let key = try Keychain.read(service.endpoint)
+      if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+      request.httpBody = try service.body(for: chat.messages, agent: agent)
+      let session = URLSession(
+        configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+      defer { session.invalidateAndCancel() }
+      let (bytes, response) = try await session.bytes(for: request)
+      guard let http = response as? HTTPURLResponse else { throw ChatFailure.connection }
+      guard (200..<300).contains(http.statusCode) else {
+        throw ChatFailure.response(http.statusCode)
+      }
+      for try await line in bytes.lines {
+        try Task.checkCancellation()
+        guard let token = try Connection.token(line) else { break }
+        if !token.isEmpty {
+          answer += token
+          await update(answer)
+        }
+      }
+    } else {
+      guard SystemLanguageModel.default.isAvailable else { throw ChatFailure.unavailable }
+      guard chat.messages.last?.photo == nil else { throw ChatFailure.photo }
+      let session = LanguageModelSession {
+        agent?.instructions
+          ?? "Reply to the last user message in their language. Use concise paragraphs."
+      }
+      for try await partial in session.streamResponse(to: Prompt { chat.devicePrompt }) {
+        try Task.checkCancellation()
+        answer = partial.content
+        await update(answer)
+      }
+    }
+    guard !answer.isEmpty else { throw ChatFailure.empty }
+    return answer
+  }
+}

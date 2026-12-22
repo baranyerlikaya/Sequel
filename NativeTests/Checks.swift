@@ -1,0 +1,146 @@
+import Foundation
+
+@main
+struct Checks {
+  @MainActor static func main() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let archive = Archive(folder: folder)
+    let initial = try archive.read()
+    precondition(initial.isEmpty)
+    var chat = Chat()
+    chat.append(Message(text: "A  day\nin Istanbul", fromUser: true))
+    chat.append(Message(text: "Try the ferry.", fromUser: false))
+    chat.pinned = true
+    precondition(chat.title == "A day in Istanbul" && chat.matches("FERRY"))
+    precondition(chat.devicePrompt.hasSuffix("Assistant: Try the ferry.\nAssistant:"))
+    try archive.save(chat)
+    let restored = try archive.read()
+    precondition(restored == [chat])
+    chat.messages = []
+    try archive.save(chat)
+    let deleted = try archive.read()
+    precondition(deleted.isEmpty)
+
+    let server = Connection(endpoint: "https://example.com/v1", model: "test")
+    precondition(server.url?.absoluteString == "https://example.com/v1/chat/completions")
+    for endpoint in [
+      "http://insecure.test", "https://example.com?key=private", "https://u:p@example.com",
+    ] {
+      precondition(Connection(endpoint: endpoint, model: "test").url == nil)
+    }
+    let data = try server.body(for: [Message(text: "Look", fromUser: true, photo: Data([1, 2, 3]))])
+    let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let items = json["messages"] as! [[String: Any]]
+    let parts = items[0]["content"] as! [[String: Any]]
+    precondition(parts.count == 2 && parts[1]["type"] as? String == "image_url")
+    let stream = [
+      ": heartbeat", #"data: {"choices":[{"delta":{"content":"Hello"}}]}"#, "data: [DONE]",
+    ]
+    let tokens = try stream.map(Connection.token)
+    precondition(tokens == ["", "Hello", nil])
+    #if os(Linux)
+      let store = Workspace(archive: archive)
+      store.draft = "Question"
+      store.send()
+      while store.busy { await Task.yield() }
+      precondition(store.current.messages.count == 2 && store.chats.count == 1)
+      let saved = store.current
+      store.draft = "Next message"
+      store.open(temporary: true)
+      store.draft = "Do not persist"
+      store.send()
+      while store.busy { await Task.yield() }
+      let durable = try archive.read()
+      precondition(durable == [saved])
+      store.open(saved)
+      precondition(store.draft == "Next message")
+      store.branch(at: saved.messages[0])
+      precondition(store.current.messages.isEmpty && store.draft == "Question")
+      store.send()
+      store.stop()
+      await Task.yield()
+      precondition(!store.busy && store.current.messages.count == 1)
+      precondition(store.agents.isEmpty)
+      store.configureChannel("Empty", members: [], creating: true)
+      precondition(store.current.members == nil)
+      let suffix = UUID().uuidString.prefix(6)
+      let first = try store.saveAgent(
+        Agent(name: "One " + suffix, instructions: "Explain the question."))
+      let second = try store.saveAgent(
+        Agent(name: "Two " + suffix, instructions: "Review the answer."))
+      do {
+        try store.saveAgent(Agent(name: first.name.uppercased(), instructions: "A duplicate"))
+        preconditionFailure("Duplicate name accepted")
+      } catch AgentError.duplicate {}
+      do {
+        try store.saveAgent(Agent(name: "Empty", instructions: "  "))
+        preconditionFailure("Empty instructions accepted")
+      } catch AgentError.incomplete {}
+      store.configureChannel(" Launch ", members: [second.id, first.id, second.id], creating: true)
+      let created = store.current
+      let savedChannels = try archive.read()
+      precondition(savedChannels.contains(created) && created.title == "Launch")
+      precondition(store.team == [second, first])
+      store.draft = "Plan the launch"
+      store.send()
+      while store.busy { await Task.yield() }
+      let thread = store.current
+      precondition(thread.messages.compactMap(\.agent) == [second.attribution, first.attribution])
+      precondition(thread.title == "Launch" && thread.remaining.isEmpty)
+      precondition(thread.transcript.contains(second.name + ": "))
+      let handoff = thread.request(for: first)
+      let body = try server.body(for: handoff.messages, agent: first)
+      let request = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+      let history = request["messages"] as! [[String: Any]]
+      precondition(history.first?["content"] as? String == first.instructions)
+      precondition(history[2]["content"] as? String == second.name + ": Test response")
+      store.draft = "Focus on launch timing"
+      store.address(first)
+      store.address(second)
+      precondition(store.draft == "@" + second.name + " Focus on launch timing")
+      store.send()
+      while store.busy { await Task.yield() }
+      precondition(
+        store.current.messages.count == 5
+          && store.current.messages.last?.agent == second.attribution)
+      store.branch(at: store.current.messages.last!)
+      while store.busy { await Task.yield() }
+      precondition(
+        store.current.messages.count == 5
+          && store.current.messages.last?.agent == second.attribution)
+      var interrupted = thread
+      interrupted.messages.removeLast()
+      store.open(interrupted)
+      precondition(store.remaining == [first])
+      store.generate()
+      while store.busy { await Task.yield() }
+      precondition(
+        store.current.messages.compactMap(\.agent) == [second.attribution, first.attribution])
+      var renamed = first
+      renamed.name = "Updated " + suffix
+      try store.saveAgent(renamed)
+      precondition(store.team == [second, renamed])
+      let restoredStore = Workspace(archive: archive)
+      precondition(restoredStore.agents == [renamed, second])
+      precondition(
+        restoredStore.chats.first { $0.id == created.id }?.messages.last?.agent == first.attribution
+      )
+      store.configureChannel("Review", members: [first.id], creating: false)
+      precondition(store.team == [renamed])
+      store.draft = "@unknown private question"
+      store.send()
+      precondition(store.error != nil && !store.busy)
+      try store.deleteAgent(renamed)
+      precondition(store.team.isEmpty && !store.canSend)
+      try store.deleteAgent(second)
+      precondition(Workspace(archive: archive).agents.isEmpty)
+      store.delete(store.current)
+      let afterRemoval = try archive.read()
+      precondition(!afterRemoval.contains { $0.id == created.id })
+      store.delete(saved)
+      precondition(!store.chats.contains(saved))
+    #endif
+    print("Sequel checks passed")
+  }
+}
