@@ -181,6 +181,8 @@ struct UsageEntry: Identifiable, Codable {
 }
 
 struct Library: Codable {
+  var pendingReplies: [PendingReply]?
+  var defaultAgentID: UUID?
   var collections: [CollectionItem] = []
   var historyGrants: Set<UUID>?
   var diagnostics: [DiagnosticEntry]?
@@ -318,6 +320,7 @@ struct OrbGeometry {
 }
 
 struct Portrait: Codable, Equatable {
+  var symbol: String?
   var mood: OrbMood?
   var tint: OrbTint?
   var orbMood: OrbMood {
@@ -362,4 +365,16 @@ extension Agent {
     result.outputLimit = style.maxTokens ?? service.outputLimit
     return result
   }
+}
+
+struct PendingReply: Codable, Identifiable {
+  var id: UUID
+  let chat: UUID
+  let prompt: UUID
+  let provider: UUID
+  let endpoint: String
+  let model: String
+  let author: Agent.Attribution
+  let remote: String
+  let date: Date
 }

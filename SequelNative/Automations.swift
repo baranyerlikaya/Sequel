@@ -85,7 +85,7 @@ import UserNotifications
       var agent: Agent?
       if item.kind == .agent {
         guard let profile = store.agents.first(where: { $0.id == item.agentID }),
-          profile.providerID == nil || profile.providerID == item.service
+          profile.providerID == item.service
         else { throw FeatureIssue.unavailable }
         agent = profile
       }
@@ -278,7 +278,7 @@ struct JobEditor: View {
   }
   private var server: MCPServer? { store.library.servers.first { $0.id == item.serverID } }
   private var service: Connection? {
-    let id = agent?.providerID ?? item.service
+    let id = agent == nil ? item.service : agent?.providerID
     guard let selected = store.providers.services.first(where: { $0.id == id }) else { return nil }
     return agent?.overrides(selected) ?? selected
   }
@@ -297,7 +297,7 @@ struct JobEditor: View {
     {
       return false
     }
-    return (agent?.providerID ?? item.service) == service?.id
+    return (agent == nil ? item.service : agent?.providerID) == service?.id
   }
   var body: some View {
     NavigationStack {
@@ -333,7 +333,7 @@ struct JobEditor: View {
       }.navigationTitle("Job").navigationBarTitleDisplayMode(.inline)
         .onAppear {
           if !store.library.tasks.contains(where: { $0.id == item.id }) {
-            item.service = store.providers.selected
+            item.service = store.defaultAgent?.providerID
             if store.agents.isEmpty && item.kind == .agent { item.action = .report }
           }
           if item.due <= Date() { item.due = Date().addingTimeInterval(3600) }
@@ -407,7 +407,7 @@ struct JobEditor: View {
           "Includes the project brief and up to 12 recent conversations, each limited to the last 2,400 characters."
         ).font(.footnote)
       }
-      if agent?.providerID == nil {
+      if agent == nil {
         Picker("Provider", selection: $item.service) {
           Text("On device").tag(nil as UUID?)
           ForEach(store.providers.services) { Text($0.label).tag(Optional($0.id)) }

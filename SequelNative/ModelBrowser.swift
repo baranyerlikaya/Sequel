@@ -47,21 +47,6 @@ struct ModelPicker: View {
             ForEach(store.providers.services) { Text($0.label).tag(Optional($0.id)) }
           }
         }
-        if assign == nil && scope == nil && matches("On device Apple Intelligence") {
-          Button {
-            if store.select(nil) { dismiss() }
-          } label: {
-            HStack {
-              Label("On device", systemImage: "apple.logo")
-              Spacer()
-              if !SystemLanguageModel.default.isAvailable {
-                Text("Unavailable").font(.caption).foregroundStyle(.secondary)
-              } else if !store.connected {
-                Image(systemName: "checkmark")
-              }
-            }.contentShape(Rectangle()).frame(minHeight: 38)
-          }.buttonStyle(.plain).disabled(!SystemLanguageModel.default.isAvailable)
-        }
       }
       if !issue.isEmpty { Text(issue).font(.footnote) }
       if store.providers.services.isEmpty {
@@ -154,24 +139,6 @@ struct ModelPicker: View {
           manual = provider
         }
       }.buttonStyle(.glass).font(.subheadline)
-      if assign != nil && provider.url != nil
-        && (search.isEmpty || matches(provider.label) || matches(provider.model))
-      {
-        Button {
-          choose(provider, "")
-        } label: {
-          HStack {
-            VStack(alignment: .leading, spacing: 4) {
-              Text("Use provider default")
-              Text(provider.model).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if selected == AgentBackup(provider, model: "") {
-              Image(systemName: "checkmark.circle.fill")
-            }
-          }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
-      }
       if rows.isEmpty {
         Text("No matches. Refresh the list or add an ID.").font(.footnote).foregroundStyle(
           .secondary)
@@ -185,7 +152,7 @@ struct ModelPicker: View {
             Spacer()
             if assign != nil
               ? selected == AgentBackup(provider, model: id)
-              : (store.providers.selected == provider.id && provider.model == id)
+              : (provider.model == id)
             {
               Image(systemName: "checkmark.circle.fill").accessibilityLabel("Selected")
             }

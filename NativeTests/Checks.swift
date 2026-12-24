@@ -12,7 +12,8 @@ struct Checks {
     try PersonalChecks.run()
     try UpdateChecks.graph(folder: folder)
     #if os(Linux)
-      try UpdateChecks.migration(archive: archive)
+      try UpdateChecks.migration(
+        archive: Archive(folder: folder.appendingPathComponent("migration")))
       try await UpdateChecks.routing(folder: folder)
     #endif
     var photoChat = Chat()
@@ -22,7 +23,7 @@ struct Checks {
     chat.append(Message(text: "A  day\nin Istanbul", fromUser: true))
     chat.append(Message(text: "Try the ferry.", fromUser: false))
     chat.pinned = true
-    precondition(chat.title == "A day in Istanbul" && chat.matches("FERRY"))
+    precondition(chat.title == "A day in" && chat.matches("FERRY"))
     precondition(chat.devicePrompt.hasSuffix("Assistant: Try the ferry.\nAssistant:"))
     try archive.save(chat)
     let restored = try archive.read()
@@ -146,6 +147,42 @@ struct Checks {
         try store.saveAgent(Agent(name: "Empty", instructions: "  "))
         preconditionFailure("Empty instructions accepted")
       } catch AgentError.incomplete {}
+      store.chooseDefault(first.id)
+      store.open()
+      store.draft = "My first test"
+      store.send()
+      while store.busy { await Task.yield() }
+      precondition(store.current.messages.last?.agent == first.attribution)
+      store.draft = "Tell me more"
+      store.send()
+      while store.busy { await Task.yield() }
+      for _ in 0..<100 where store.current.titleFinal == nil { await Task.yield() }
+      precondition(store.current.title == "Test response")
+      let permission = ActionRequest(
+        #"{"action":"createChannel","name":"Research"}"#, source: store.current.id,
+        message: store.current.messages.last!.id, agent: first)!
+      precondition(
+        ActionRequest(
+          #"{"action":"arbitraryCode"}"#, source: store.current.id, message: UUID(), agent: first)
+          == nil)
+      let denied = ActionRequest(
+        #"{"action":"changePreference","name":"lockApp","text":"off"}"#, source: store.current.id,
+        message: store.current.messages.last!.id, agent: first)!
+      let previousLock = UserDefaults.standard.bool(forKey: "lockApp")
+      store.pendingAction = denied
+      store.approve(denied) { _ in preconditionFailure() }
+      precondition(
+        store.error != nil && UserDefaults.standard.bool(forKey: "lockApp") == previousLock)
+      store.error = nil
+      let count = store.chats.count
+      store.approve(permission) { _ in preconditionFailure() }
+      precondition(store.chats.count == count)
+      store.pendingAction = permission
+      store.approve(permission) { _ in preconditionFailure() }
+      store.approve(permission) { _ in preconditionFailure() }
+      precondition(
+        store.current.title == "Research" && store.chats.count == count + 1 && store.lead == first)
+      store.delete(store.current)
       store.configureChannel(" Launch ", members: [second.id, first.id, second.id], creating: true)
       let created = store.current
       let savedChannels = try archive.read()
@@ -155,7 +192,7 @@ struct Checks {
       store.send()
       while store.busy { await Task.yield() }
       let thread = store.current
-      precondition(thread.messages.compactMap(\.agent) == [second.attribution, first.attribution])
+      precondition(thread.messages.compactMap(\.agent) == [second.attribution])
       precondition(thread.title == "Launch" && thread.remaining.isEmpty)
       precondition(thread.transcript.contains(second.name + ": "))
       let handoff = thread.request(for: first)
@@ -164,28 +201,29 @@ struct Checks {
       let history = request["messages"] as! [[String: Any]]
       precondition(history.first?["content"] as? String == first.instructions)
       precondition(history[2]["content"] as? String == second.name + ": Test response")
+      store.draft = "@" + first.name + " Test"
+      store.send()
+      precondition(!store.busy && store.error != nil)
+      store.error = nil
       store.draft = "Focus on launch timing"
-      store.address(first)
-      store.address(second)
-      precondition(store.draft == "@" + second.name + " Focus on launch timing")
       store.send()
       while store.busy { await Task.yield() }
       precondition(
-        store.current.messages.count == 5
+        store.current.messages.count == 4
           && store.current.messages.last?.agent == second.attribution)
       store.branch(at: store.current.messages.last!)
       while store.busy { await Task.yield() }
       precondition(
-        store.current.messages.count == 5
+        store.current.messages.count == 4
           && store.current.messages.last?.agent == second.attribution)
       var interrupted = thread
       interrupted.messages.removeLast()
       store.open(interrupted)
-      precondition(store.remaining == [first])
+      precondition(store.remaining == [second])
       store.generate()
       while store.busy { await Task.yield() }
       precondition(
-        store.current.messages.compactMap(\.agent) == [second.attribution, first.attribution])
+        store.current.messages.compactMap(\.agent) == [second.attribution])
       var renamed = first
       renamed.name = "Updated " + suffix
       try store.saveAgent(renamed)
@@ -193,7 +231,8 @@ struct Checks {
       let restoredStore = Workspace(archive: archive)
       precondition(restoredStore.agents == [renamed, second])
       precondition(
-        restoredStore.chats.first { $0.id == created.id }?.messages.last?.agent == first.attribution
+        restoredStore.chats.first { $0.id == created.id }?.messages.last?.agent
+          == second.attribution
       )
       store.configureChannel("Review", members: [first.id], creating: false)
       precondition(store.team == [renamed])

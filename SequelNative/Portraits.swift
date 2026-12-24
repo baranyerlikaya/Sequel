@@ -30,6 +30,10 @@ struct AgentAvatar: View {
                 x: size / 2 + (w - size) * face.x / 2, y: size / 2 + (h - size) * face.y / 2)
           }.scaleEffect(1.018 + 0.007 * breath)
             .clipShape(.circle)
+        } else if let icon = face.symbol {
+          Circle().fill(.primary.opacity(0.12))
+          Image(systemName: icon).font(.system(size: size * 0.45, weight: .medium))
+            .scaleEffect(1 + 0.025 * breath)
         } else {
           OrbDrawing(
             mood: face.orbMood, tint: face.orbTint, time: t,
@@ -124,11 +128,17 @@ struct AvatarPicker: View {
         .frame(maxWidth: .infinity).padding(.top, 6)
         Form {
           if draft.photo == nil {
+            Section {
+              IconGrid(
+                selection: Binding(get: { draft.symbol ?? "sparkles" }, set: { draft.symbol = $0 }))
+              if draft.symbol != nil { Button("Use animated face") { draft.symbol = nil } }
+            }
             Section("Mood") {
               LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 14) {
                 ForEach(OrbMood.allCases, id: \.self) { mood in
                   let chosen = mood == draft.orbMood
                   Button {
+                    draft.symbol = nil
                     draft.mood = mood
                   } label: {
                     VStack(spacing: 4) {

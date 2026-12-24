@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
   let store: Workspace
+  let navigate: (Panel) -> Void
   @Environment(\.dismiss) private var dismiss
   @AppStorage("chatScale") private var font = 1.0
   @AppStorage("spacing") private var spacing = 5.0
@@ -11,25 +12,25 @@ struct SettingsView: View {
   @AppStorage("calm") private var calm = false
   @AppStorage("graphTags") private var tags = true
   @AppStorage("graphDots") private var dots = true
-  @State private var picking = false
+  @AppStorage("backgroundResponses") private var backgroundResponses = false
   @AppStorage("graphNames") private var labels = true
 
   var body: some View {
     NavigationStack {
       Form {
         Section("Intelligence") {
-          SettingsPageLink {
-            DiagnosticsPage(store: store)
+          Button {
+            navigate(.diagnostics)
           } label: {
             Label("Connection diagnostics", systemImage: "stethoscope")
           }
-          SettingsPageLink {
-            SyncSettings()
+          Button {
+            navigate(.sync)
           } label: {
             Label("Device sync", systemImage: "arrow.triangle.2.circlepath")
           }
-          SettingsPageLink {
-            ProvidersView(store: store)
+          Button {
+            navigate(.providers)
           } label: {
             LabeledContent {
               Text(store.providers.services.count.description)
@@ -37,33 +38,36 @@ struct SettingsView: View {
               Label("Providers", systemImage: "server.rack")
             }
           }
-          SettingsPageLink {
-            Accounts(store: store)
+          Button {
+            navigate(.accounts)
           } label: {
             Label("Subscriptions", systemImage: "person.crop.circle")
           }
-          SettingsPageLink {
-            UsagePage(store: store)
+          Button {
+            navigate(.usage)
           } label: {
             Label("Usage and limits", systemImage: "chart.bar")
           }
-          Button {
-            picking = true
-          } label: {
-            LabeledContent("Active model", value: store.model).lineLimit(1)
-          }
+          DefaultAgentMenu(store: store)
           LabeledContent(
             "Apple Intelligence",
             value: SystemLanguageModel.default.isAvailable ? "Ready" : "Unavailable")
         }
+        Section {
+          Toggle("Continue after closing", isOn: $backgroundResponses)
+        } footer: {
+          Text(
+            "OpenAI Responses API only. OpenAI stores the response and continues processing after accepting the request. Reopen Sequel to retrieve it. No live streaming or backup models in this mode. Temporary chats are excluded."
+          )
+        }
         Section("Automation") {
-          SettingsPageLink {
-            SchedulePage(store: store)
+          Button {
+            navigate(.schedule)
           } label: {
             Label("Scheduled jobs", systemImage: "calendar")
           }
-          SettingsPageLink {
-            MCPPage(store: store)
+          Button {
+            navigate(.tools)
           } label: {
             Label("MCP servers", systemImage: "wrench.and.screwdriver")
           }
@@ -116,39 +120,13 @@ struct SettingsView: View {
           "Sequel",
           value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ?? "")
-      }.navigationTitle("Settings").sequelSheet(isPresented: $picking) {
-        ModelPicker(store: store).halfPage()
-      }
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }
-        }
-      }
-    }
-  }
-}
-
-private struct SettingsPageLink<Content: View, Title: View>: View {
-  @ViewBuilder var destination: () -> Content
-  @ViewBuilder var label: () -> Title
-  @State private var active = false
-  var body: some View {
-    Button {
-      active = true
-    } label: {
-      HStack {
-        label()
-        Spacer()
-        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-      }.contentShape(Rectangle())
-    }.buttonStyle(.plain)
-      .fullScreenCover(isPresented: $active) {
-        NavigationStack {
-          destination().toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Done") { active = false } }
+      }.navigationTitle("Settings")
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Close", systemImage: "xmark") { dismiss() }
           }
         }
-      }
+    }
   }
 }
 
@@ -179,7 +157,7 @@ struct ProvidersView: View {
                   ).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if service.id == store.providers.selected { Image(systemName: "checkmark") }
+
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
               }.contentShape(Rectangle())
             }.buttonStyle(.plain)
@@ -330,9 +308,6 @@ struct ProviderEditor: View {
           }
         }
       }
-      if saved?.id != store.providers.selected || saved == nil {
-        Toggle("Use for new replies", isOn: $activate)
-      }
       if let saved {
         let assigned = store.agents.filter { $0.providerID == saved.id }.map(\.name)
         if !assigned.isEmpty {
@@ -387,7 +362,7 @@ struct ProviderEditor: View {
     .onAppear {
       guard !initialized else { return }
       initialized = true
-      activate = saved == nil || store.providers.selected == service.id
+      activate = false
       if saved != nil {
         do { key = try Keychain.read(service.account) } catch {
           keyUnavailable = true

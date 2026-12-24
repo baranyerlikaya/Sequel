@@ -100,7 +100,8 @@ enum AgentError: LocalizedError {
     switch self {
     case .incomplete: "Enter a name without @, commas or colons, and add instructions."
     case .duplicate: "An agent already uses that name."
-    case .missing: "Choose a member of this channel or remove the mention."
+    case .missing:
+      "Only the lead can reply. Change the lead in channel settings or remove the mention."
     }
   }
 }
@@ -127,6 +128,8 @@ struct Chat: Codable, Identifiable, Equatable {
   var folderID: UUID?
   var projectID: UUID?
   var category: String?
+  var titleFinal: Bool?
+  var symbol: String?
 
   // Persisted replies are the progress marker, including after a relaunch.
   var remaining: [UUID] {
@@ -134,7 +137,8 @@ struct Chat: Codable, Identifiable, Equatable {
       let recipients = messages[index].recipients
     else { return [] }
     let completed = Set(messages.dropFirst(index + 1).compactMap { $0.agent?.id })
-    return recipients.filter { members.contains($0) && !completed.contains($0) }
+    guard let lead = members.first, !recipients.isEmpty, completed.isEmpty else { return [] }
+    return [lead]
   }
 
   func request(for agent: Agent?) -> Chat {
@@ -152,7 +156,7 @@ struct Chat: Codable, Identifiable, Equatable {
     if messages.isEmpty && members == nil {
       title = String(
         message.text.split(whereSeparator: { $0.isWhitespace })
-          .joined(separator: " ").prefix(60))
+          .prefix(3).joined(separator: " ").prefix(48))
       if title.isEmpty && message.photo != nil { title = "Photo" }
     }
     messages.append(message)
@@ -283,5 +287,54 @@ struct ChatSnapshot: Codable, Equatable {
       winner.version.merge(other.version, uniquingKeysWith: max)
       items[id] = winner
     }
+  }
+}
+
+// Only a freshly generated, complete reply can request a single local action.
+struct ActionRequest: Identifiable {
+  enum Kind: String, Decodable, CaseIterable {
+    case createChannel, createFolder, createProject, createAgent, saveNote, saveSnippet,
+      setDefaultAgent, setLead
+    case addMember, removeMember, draftMessage, draftJob, unfileChat, unlinkProject, revokeHistory
+    case openAccounts, openDraft, changePreference, duplicateAgent, openChat, pauseJob
+    case renameChat, pinChat, unpinChat, moveToFolder, assignProject, setCategory, newChat,
+      temporaryChat, deleteChat
+    case openAgents, openLibrary, openGraph, openSchedule, openSettings, openProviders, openUsage,
+      openDiagnostics, openSync, openMCP, editChannel, attachFile, requestHistory
+  }
+  struct Payload: Decodable {
+    let action: Kind
+    let name: String?
+    let text: String?
+  }
+  let id = UUID()
+  let source: UUID
+  let message: UUID
+  let agent: Agent
+  let payload: Payload
+  var name: String { payload.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+  var text: String { payload.text ?? "" }
+  var label: String {
+    let spaced = payload.action.rawValue.replacingOccurrences(
+      of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+    return spaced.prefix(1).uppercased() + spaced.dropFirst()
+  }
+  static let instructions = """
+    Only when the user asks for an app action, request permission with one raw JSON object and no other text.
+    Example {"action":"createChannel","name":"Design"}. You lead new channels. Use name for titles or exact names, text for note, snippet or new agent instructions. Chat actions target the current chat. For draftJob provide name and text for review. For changePreference use name calm, touch, follow, graphDots, graphNames or graphTags with text on/off, chatScale with 0.9/1/1.15/1.3 or spacing with 2/5/8. Never claim success. Supported actions:
+    \(Kind.allCases.map(\.rawValue).joined(separator:", "))
+    """
+  init?(_ raw: String, source: UUID, message: UUID, agent: Agent) {
+    guard raw.utf8.count <= 6000,
+      let data = try? JSONDecoder().decode(Payload.self, from: Data(raw.utf8)),
+      (data.name?.count ?? 0) <= 80, (data.text?.count ?? 0) <= 2000,
+      !(data.name ?? "").unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.contains($0) || CharacterSet.illegalCharacters.contains($0)
+      })
+    else { return nil }
+    self.source = source
+    self.message = message
+    self.agent = agent
+    payload = data
   }
 }

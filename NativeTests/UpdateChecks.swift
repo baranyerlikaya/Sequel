@@ -119,14 +119,13 @@ enum UpdateChecks {
       store.draft = "Plan"
       store.send()
       while store.busy { await Task.yield() }
-      precondition(Reply.destinations == [general.id, dedicated.id])
-      store.select(nil)
+      precondition(Reply.destinations == [nil])
       store.draft = "Check"
-      store.address(second)
+      store.configureChannel("Delivery", members: [second.id, first.id], creating: false)
       precondition(!store.needsDevice)
       store.send()
       while store.busy { await Task.yield() }
-      precondition(Reply.destinations == [general.id, dedicated.id, dedicated.id])
+      precondition(Reply.destinations == [nil, dedicated.id])
       // Fixed model, then a same-provider model, then a different provider's default.
       var routed = second
       routed.style = AgentStyle(model: "fixed", temperature: 0.25)
@@ -203,9 +202,7 @@ enum UpdateChecks {
       store.start(saved)
       let attempts = Reply.destinations.count
       try store.remove(dedicated)
-      store.select(general)
       store.draft = "Private"
-      store.address(second)
       store.send()
       precondition(!store.busy && store.error != nil && Reply.destinations.count == attempts)
       let old = try JSONDecoder().decode(
@@ -227,21 +224,28 @@ enum UpdateChecks {
       prefs.set(true, forKey: "connected")
       try Keychain.save("legacy-secret", for: endpoint)
       let store = Workspace(archive: archive, defaults: prefs)
-      precondition(store.connected && store.providers.services.count == 1 && store.model == "old")
-      let first = store.connection
+      precondition(
+        store.connected && store.providers.services.count == 1
+          && store.defaultAgent?.style?.model == "old")
+      let first = store.providers.services[0]
       precondition(Keychain.keys[first.account] == "legacy-secret" && Keychain.keys[endpoint] == "")
       let next = Connection(
         name: "Second", endpoint: endpoint, model: "two", models: ["two", "three"])
       try store.configure(next, key: "extra-secret")
       precondition(
         store.providers.services.count == 2 && Keychain.keys[next.account] == "extra-secret")
-      store.select(next, model: "three")
+      try store.catalog(next, ids: [], select: "three")
       let reload = Workspace(archive: archive, defaults: prefs)
-      precondition(reload.model == "three" && reload.connection.id == next.id)
+      precondition(
+        reload.providers.services.last?.model == "three"
+          && reload.defaultAgent?.providerID == first.id)
       try reload.catalog(next, ids: [" new-model ", "new-model", "two"], select: "new-model")
       let refreshed = Workspace(archive: archive, defaults: prefs)
-      precondition(refreshed.model == "new-model")
-      precondition(Set(refreshed.connection.available) == Set(["two", "three", "new-model"]))
+      precondition(
+        refreshed.providers.services.last?.model == "new-model"
+          && refreshed.defaultAgent?.style?.model == "old")
+      precondition(
+        Set(refreshed.providers.services.last!.available) == Set(["two", "three", "new-model"]))
       precondition(Keychain.keys[next.account] == "extra-secret")
       do {
         var stale = next
@@ -255,14 +259,14 @@ enum UpdateChecks {
       precondition(!raw.contains("secret"))
       try reload.remove(next)
       precondition(
-        !reload.connected && Keychain.keys[next.account] == ""
+        reload.connected && Keychain.keys[next.account] == ""
           && Keychain.keys[first.account] == "legacy-secret")
       var changed = first
       changed.endpoint = "https://new.test/v1"
       try reload.configure(changed, key: "new-key")
       precondition(
         Keychain.keys[first.account] == "" && Keychain.keys[changed.account] == "new-key")
-      reload.select(nil)
+      reload.chooseDefault(nil)
       precondition(!Workspace(archive: archive, defaults: prefs).connected)
     }
   #endif

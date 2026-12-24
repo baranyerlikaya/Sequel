@@ -6,13 +6,31 @@ The native app has its own bundle, sandbox and Keychain. Existing conversations,
 
 ## First conversation
 
-On a supported device with Apple Intelligence enabled and its model downloaded, select **On device** from the title menu. The on-device model receives recent text only. For a remote model, open **Settings → Providers → Add provider**. Choose a preset or enter your own HTTPS base URL, including the version path. Choose the API protocol and supply the provider key if required. Tap the checkmark to fetch the model catalog and set an initial model automatically. If the provider does not list models, save it without models and use **Models → Add ID** later. Use the chat title to switch providers and models. In a channel, use **More → Change model**.
+For local text replies, select **Sequel · On device** on a device with Apple Intelligence available. For a remote model, open **Settings → Providers → Add provider**, enter the HTTPS base URL with version path and API key, then save. Open **Agents**, create an agent and choose a provider and model. Set it as the default from the chat title, the agent context menu or Settings.
 
 The app supports streaming Chat Completions, OpenAI Responses, Anthropic Messages and Google Gemini. Each provider has its own Keychain entry, optional system instructions, temperature, output token limit and history window. Changing the endpoint clears the draft key. Fetching models calls the provider’s models endpoint without a conversation. Sequel follows Gemini page tokens and Anthropic cursors. Other providers may restrict catalog access, return non-chat models or use unsupported pagination. Presets supply endpoints only. Multiple-key rotation and proxies are outside this build.
 
 Version 2.0 migrates legacy native provider profiles and encrypts workspace files when opened. Back up important text before upgrading. Older releases cannot read upgraded files. Keep the same signing team and app identifier when updating. A fresh installation or different signing identity may lose access to existing data.
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
+
+## Sequel 2.9
+
+Main pages replace the detail column. On compact devices use the native back control to reach the sidebar. New chat lives in the sidebar and the temporary toggle appears only before the first message of an ordinary chat.
+
+A prior active provider migrates to a default Sequel agent. Agents previously following the chat inherit the former provider and model. Existing channels use their first member as lead. Review the lead before sending. The first three messages of an ordinary saved chat trigger a separate title request to the primary model. This may cost tokens. Titles are limited to three words. Manual names take priority.
+
+### One-time permissions
+
+A configured agent can propose a single supported action as structured data. Select **Review request** and inspect the target and values. **Allow once** accepts only that proposal for the latest reply in this chat. Switching chats, a new turn or rejecting the request invalidates the proposal. Temporary chats do not offer actions. There is no permanent grant.
+
+Supported operations include creating channels, collections and agents, changing the lead, filing or deleting the current chat, writing graph notes, drafting jobs and changing display preferences. History access needs a separate confirmation. Account setup, files, external tools and other sensitive actions open the corresponding controls for manual completion. Model output cannot supply executable code, credentials or arbitrary settings keys.
+
+### Continuing a response
+
+Enable **Settings → Continue after closing** for a compatible model using the direct OpenAI Responses API. This opts into provider storage. Wait for the cloud status before closing Sequel. The provider runs the request and the encrypted workspace records its ID. Open and unlock the app to fetch the result. Stop requests cancellation and discards local tracking. Streaming, backups and temporary chats are excluded from this mode. A failed submission or expired response may require retrying.
+
+Other models use normal streaming with a limited iOS background time allowance. Force quitting ends local processing.
 
 ## Sequel 2.8
 
@@ -38,9 +56,9 @@ In the agent editor, tap **Model** or **Add backup**. The model list opens insid
 
 ## Sequel 2.6
 
-In **Agents → Create agent** or the agent editor, use **Primary → Provider** to choose an account and **Model** to select a specific model. If you start with **Follow chat**, the model picker searches all your saved providers. Confirming a result pins the provider and model to the agent. **Use provider default** follows future model changes on that account. These choices leave the chat model unchanged.
+In the agent editor, the primary provider can be **On device** or a connected service. Choose a specific model for a connected service. Saving an agent pins the model ID.
 
-**Add backup** accepts a specific model or the default of a connected provider. Use the ellipsis to reorder, replace or remove backups. The same provider can appear with different models. Duplicate destinations and stale backup endpoints are skipped. A removed primary provider must be reassigned. Backups can receive the conversation, attachments and agent instructions. Review each provider's terms before adding one.
+**Add backup** accepts a specific model. Use the ellipsis to reorder, replace or remove backups. The same provider can appear with different models. Duplicate destinations and stale backup endpoints are skipped. A removed primary provider must be reassigned. Backups can receive the conversation, attachments and agent instructions. Review each provider's terms before adding one.
 
 Before any text is displayed, a timeout, rate limit, unavailable model, selected HTTP errors or an empty response can trigger the next backup. Cancellation and an interrupted partial reply stop retries. Daily limits apply to each attempt. A successful backup is identified below the agent's name. The next turn starts with the primary again.
 
@@ -60,9 +78,9 @@ The app icon and empty conversation use the same violet and lavender waves on wh
 
 ## Features from Sequel 2.1
 
-- **Models** opens from the chat title or Settings → Active model. Search locally, narrow the list to a provider or use **Find models** on the account you want to query. If discovery is unavailable, **Add ID** saves and selects the entered ID. An agent with an assigned provider has its own model picker. It does not change the active chat model.
+- **Models** opens in the agent editor. Search by name, narrow the list to a provider or use **Find models**. Add an ID if the provider does not list a supported model.
 - **Composer** provides a full-screen draft editor, dictation, character count, saved snippets, graph note insertion, optional MCP results and file imports. Text imports are limited to 100 KB. PDF import reads selectable text from unlocked documents up to 15 MB and 200 pages. The same text limit applies. Inspect imported text before sending. Expand the draft, then tap the menu to save snippets. Temporary chats cannot save snippets or create jobs from drafts.
-- **Sidebar** shows Projects and Tools above the chat list. Open a project to view its brief and conversations. Tools contains scheduled jobs, agents, Graph, Library and New channel. Settings is anchored at the bottom (Command-comma).
+- **Sidebar** opens projects, scheduled jobs, agents, Graph and Library in the detail column. Create a channel from the plus beside Channels.
 - **Scheduled jobs** supports once, hourly, weekdays, daily and weekly. Select **Usage report** to test without a model. AI actions run a saved agent, a single model or a project digest. A digest includes the project brief and the last 2,400 characters of up to 12 recent chats. An MCP job calls a selected tool with fixed JSON arguments, which can cause external changes. Automatic execution requires confirmation at setup. Tap a job to run, pause, resume, edit or inspect the most recent 30 attempts. Swipe to delete. Results are also saved in Library → Jobs.
 - **Timing** depends on iOS background refresh and device data protection. Open and unlock Sequel for catch-up. The app requests background refresh when app lock is off. A locked device, disabled refresh or a force-quit can delay jobs. Missed intervals coalesce into one attempt. A running operation may be interrupted and external actions cannot be rolled back. Notifications are generic reminders and do not confirm completion.
 
@@ -85,15 +103,15 @@ Remote models receive the messages, instructions and attachments you send. Serve
 
 ## Agent channels
 
-Open **Agents** in the sidebar or conversation menu. The library starts empty. Create an agent with your own name and instructions. By default the agent follows the chat model. Optionally assign a provider and choose a model or its default. Removing a provider blocks its assigned agents until you change their settings. Earlier messages retain their attribution.
+Open **Agents** in the sidebar. Create an agent with your own name and instructions. Assign a primary model and optional backups. Changing the default agent affects ordinary conversations. Channel leads use their own configurations.
 
-Tap the avatar to customize a two-eyed shape. Select one of six moods and eight colors, or choose a photo and adjust its framing. Choose Natural, Float or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
+Tap the avatar to customize a two-eyed shape. Select one of six moods and eight colors, select a symbol or choose a photo and adjust its framing. Choose Natural, Float or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
 
-Choose **New channel** and select agents in reply order. Tap the channel name to change membership or order. Each provider can receive previous replies and attachments. A channel runs agents in order, with additional requests only when configured backups are needed. Use **@** to ask just one member. Unknown mentions do not send.
+Tap **+** beside Channels to select members. Choose one lead. Only the lead responds, including on retry. Tap the channel name to change the lead or membership. The new lead and its configured providers can receive the existing channel history and attachments on the next request.
 
 ## Graph
 
-Open **Graph** in the sidebar or the chat menu. The graph reads saved conversations, current channel memberships, local notes and your agents. It excludes temporary sessions. A long press on a saved message reveals **Save to Graph**, which makes an editable local copy linked to that conversation.
+Open **Graph** in the sidebar. The graph reads saved conversations, current channel memberships, local notes and your agents. It excludes temporary sessions. A long press on a saved message reveals **Save to Graph**, which makes an editable local copy linked to that conversation.
 
 - Tap **+** to write a note. Reference a unique title with `[[title]]` or `[[title|label]]`. A shared `#tag` links items through a tag node. Automatic text matches come from note titles and bodies, conversation titles and user messages.
 - Tap a node and choose the link icon to add or remove a manual link. Manual links survive title changes. **Focus** shows only the selected node and immediate neighbors. Use the list icon to navigate connections.

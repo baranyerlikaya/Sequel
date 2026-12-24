@@ -44,11 +44,6 @@ struct Organizer: View {
         }
         Button("Receive project", systemImage: "lock.shield") { share = true }
       }.navigationTitle("Library")
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Close", systemImage: "xmark") { dismiss() }
-          }
-        }
         .sequelSheet(item: $editing) { CollectionEditor(store: store, item: $0) }
         .sequelSheet(isPresented: $share) { ProjectTransfer(store: store) }
     }
@@ -119,14 +114,7 @@ struct CollectionEditor: View {
     NavigationStack {
       Form {
         TextField("Name", text: $item.name)
-        Picker("Icon", selection: $item.symbol) {
-          ForEach(
-            [
-              "folder", "square.stack.3d.up", "briefcase", "book", "globe", "bookmark", "star",
-              "house",
-            ], id: \.self
-          ) { Image(systemName: $0).tag($0) }
-        }
+        IconGrid(selection: $item.symbol)
         if item.project {
           TextField("Project description", text: $item.brief, axis: .vertical).lineLimit(3...10)
         }
@@ -212,6 +200,43 @@ struct ClassifyChat: View {
           }
         }
       }
+    }
+  }
+}
+
+struct IconGrid: View {
+  @Binding var selection: String
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @AppStorage("calm") private var calm = false
+  @Namespace private var space
+  private static let symbols = [
+    "number", "folder", "square.stack.3d.up", "briefcase", "book", "globe", "bookmark", "star",
+    "house", "brain", "pencil", "leaf", "heart", "lightbulb", "sparkles", "bolt", "moon",
+    "sun.max", "camera", "paintpalette", "music.note", "film", "gamecontroller",
+    "laptopcomputer", "terminal", "curlybraces", "chart.bar", "graduationcap", "flask",
+    "cross.case", "airplane", "map", "car", "figure.run", "fork.knife", "gift",
+    "person.2", "lock", "flag", "target", "cloud", "waveform", "cpu",
+  ]
+  var body: some View {
+    DisclosureGroup {
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 4) {
+        ForEach(Self.symbols, id: \.self) { symbol in
+          Button {
+            withAnimation(reduced || calm ? nil : .snappy(duration: 0.25)) { selection = symbol }
+          } label: {
+            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(.circle)
+              .background {
+                if selection == symbol {
+                  Circle().fill(.primary.opacity(0.15)).matchedGeometryEffect(
+                    id: "picked", in: space)
+                }
+              }
+          }.buttonStyle(.plain).accessibilityAddTraits(selection == symbol ? .isSelected : [])
+        }
+      }.padding(.vertical, 6)
+    } label: {
+      Label("Icon", systemImage: selection)
+        .contentTransition(reduced || calm ? .identity : .symbolEffect(.replace))
     }
   }
 }

@@ -2,11 +2,14 @@ import SwiftUI
 
 enum Panel: String, Identifiable {
   case settings, models, attachments, channel, participants, agents, editor, usage,
-    library, schedule, tools
+    draft, library, schedule, tools, graph, collection, diagnostics, sync, providers, accounts
   var id: String { rawValue }
   var fullPage: Bool {
     switch self {
-    case .agents, .editor, .library, .usage, .schedule, .tools: true
+    case .draft, .agents, .editor, .library, .usage, .schedule, .tools, .graph, .collection,
+      .diagnostics,
+      .sync, .providers, .accounts:
+      true
     default: false
     }
   }
@@ -22,7 +25,14 @@ struct ChatWindow: View {
   #endif
   @State private var store = AppSession.store
   @State private var panel: Panel?
-  @State private var showingGraph = false
+  @State private var page: Panel?
+  @State private var selected: CollectionItem?
+  private func navigate(_ next: Panel) {
+    typing = false
+    panel = nil
+    page = next
+    compactColumn = .detail
+  }
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var compactColumn: NavigationSplitViewColumn = .detail
   @State private var rename: Chat?
@@ -36,14 +46,6 @@ struct ChatWindow: View {
   private var reduced: Bool { systemMotion || calm }
   @FocusState private var typing: Bool
 
-  @State private var allowHistory = false
-  private func route(_ full: Bool) -> Binding<Panel?> {
-    Binding(
-      get: { panel?.fullPage == full ? panel : nil },
-      set: { value in
-        if value != nil || panel?.fullPage == full { panel = value }
-      })
-  }
   @State private var classify: Chat?
   @Environment(\.scenePhase) private var phase
   #if SWIFT_PACKAGE
@@ -77,6 +79,10 @@ struct ChatWindow: View {
           }
           .task(id: phase == .active && (!locked || unlocked)) {
             guard phase == .active && (!locked || unlocked) else { return }
+            await store.pollReplies()
+          }
+          .task(id: phase == .active && (!locked || unlocked)) {
+            guard phase == .active && (!locked || unlocked) else { return }
             await DeviceSync.shared.run(store)
           }
           .task(id: phase == .active && (!locked || unlocked)) {
@@ -86,14 +92,14 @@ struct ChatWindow: View {
             }
           }
           .onOpenURL { url in
-            guard url.scheme == "sequel", panel == nil, !showingGraph else { return }
+            guard url.scheme == "sequel", panel == nil else { return }
             switch url.host {
             case "new": if !store.busy { newChat() }
-            case "graph": showingGraph = true
-            case "agents": panel = .agents
-            case "library", "dashboard": panel = .library
-            case "usage": panel = .usage
-            case "schedule": panel = .schedule
+            case "graph": navigate(.graph)
+            case "agents": navigate(.agents)
+            case "library", "dashboard": navigate(.library)
+            case "usage": navigate(.usage)
+            case "schedule": navigate(.schedule)
             default: break
             }
           }
@@ -109,9 +115,13 @@ struct ChatWindow: View {
     NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
       history.navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
     } detail: {
-      conversation
+      detail.id(page)
+        .transition(reduced ? .identity : .opacity.combined(with: .scale(scale: 0.985)))
+        .animation(reduced ? nil : .snappy(duration: 0.27), value: page)
     }
+    .onChange(of: panel) { _, next in if let next, next.fullPage { navigate(next) } }
     .navigationSplitViewStyle(.balanced)
+    .animation(reduced ? nil : .smooth(duration: 0.24), value: page)
     .onChange(of: store.current.id) { _, _ in showConversation() }
     #if SWIFT_PACKAGE
       .onChange(of: phoneWidth) { _, narrow in
@@ -123,8 +133,8 @@ struct ChatWindow: View {
     #if SEQUEL_CAPTURE && targetEnvironment(simulator)
       .task {
         switch ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] {
-        case "agents": panel = .agents
-        case "editor": panel = .editor
+        case "agents": navigate(.agents)
+        case "editor": navigate(.editor)
         case "history": compactColumn = .sidebar
         case "channel", "members", "mention":
           if let chat = store.chats.first {
@@ -132,7 +142,7 @@ struct ChatWindow: View {
             if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "members" {
               panel = .participants
             } else if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "mention" {
-              store.address(store.team.last)
+              panel = .participants
               typing = true
             }
           }
@@ -147,37 +157,46 @@ struct ChatWindow: View {
     .tint(.white)
   }
 
+  @ViewBuilder private var detail: some View {
+    switch page {
+    case .draft: DraftEditor(store: store, finish: showConversation)
+    case .graph: GraphView(store: store, openChat: openFromLibrary)
+    case .collection:
+      if let item = store.library.collections.first(where: { $0.id == selected?.id }) {
+        NavigationStack { CollectionContents(store: store, item: item, open: openFromLibrary) }.id(
+          item.id)
+      } else {
+        ContentUnavailableView("Collection unavailable", systemImage: "folder")
+      }
+    case .providers: NavigationStack { ProvidersView(store: store) }
+    case .accounts: NavigationStack { Accounts(store: store) }
+    case .diagnostics: NavigationStack { DiagnosticsPage(store: store) }
+    case .sync: NavigationStack { SyncSettings() }
+    case .library: Organizer(store: store, open: openFromLibrary)
+    case .usage:
+      NavigationStack { UsagePage(store: store) }
+    case .schedule:
+      NavigationStack { SchedulePage(store: store) }
+    case .tools:
+      NavigationStack {
+        MCPPage(store: store, close: showConversation)
+      }
+    case .editor: NavigationStack { AgentEditor(store: store, agent: Agent()) }
+    case .agents: AgentLibrary(store: store)
+    default: conversation
+    }
+  }
   private var pages: some View {
     navigation
-      .fullScreenCover(isPresented: $showingGraph) {
-        GraphView(store: store) { chat in
-          showConversation()
-          if store.current.id != chat.id { store.open(chat) }
-        }
-      }
       .sequelSheet(item: $classify) { ClassifyChat(store: store, chat: $0) }
-      .fullScreenCover(item: route(true)) { item in
-        switch item {
-        case .library: Organizer(store: store, open: openFromLibrary)
-        case .usage:
-          NavigationStack { UsagePage(store: store).toolbar { Button("Done") { panel = nil } } }
-        case .schedule:
-          NavigationStack { SchedulePage(store: store).toolbar { Button("Done") { panel = nil } } }
-        case .tools:
-          NavigationStack {
-            MCPPage(store: store, close: { panel = nil }).toolbar { Button("Done") { panel = nil } }
-          }
-        case .editor: AgentEditor(store: store, agent: Agent())
-        case .agents: AgentLibrary(store: store)
-        default: EmptyView()
-        }
-      }
-      .sequelSheet(item: route(false)) { item in
+      .sequelSheet(
+        item: Binding(get: { panel?.fullPage == true ? nil : panel }, set: { panel = $0 })
+      ) { item in
         switch item {
         case .channel, .participants:
           ChannelSheet(store: store, creating: item == .channel).halfPage()
-        case .settings: SettingsView(store: store).halfPage()
-        case .models: ModelPicker(store: store).halfPage()
+        case .settings: SettingsView(store: store, navigate: navigate).halfPage()
+        case .models: DefaultAgents(store: store, manage: { navigate(.agents) }).halfPage()
         case .attachments: Attachments(store: store, panel: $panel).halfPage()
         default: EmptyView()
         }
@@ -188,7 +207,7 @@ struct ChatWindow: View {
     @Bindable var state = store
     return
       pages
-      .alert("Allow access to other chats?", isPresented: $allowHistory) {
+      .alert("Allow access to other chats?", isPresented: $state.askForHistory) {
         Button("Cancel", role: .cancel) {}
         Button("Allow for this chat") { store.setHistoryAccess(true) }
       } message: {
@@ -208,6 +227,7 @@ struct ChatWindow: View {
         Button("Cancel", role: .cancel) {}
         Button("Save") {
           if let id = rename?.id, var chat = store.chats.first(where: { $0.id == id }) {
+            chat.titleFinal = true
             chat.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             store.save(chat)
           }
@@ -230,6 +250,7 @@ struct ChatWindow: View {
   }
 
   private func showConversation() {
+    page = nil
     typing = false
     if width != .regular {
       withAnimation(reduced ? nil : .smooth(duration: 0.28)) {
@@ -245,9 +266,9 @@ struct ChatWindow: View {
 
   private var history: some View {
     History(
-      store: store, panel: $panel, newChat: newChat,
+      store: store, panel: $panel, selected: $selected, page: page, newChat: newChat,
       newChannel: { panel = .channel },
-      showGraph: { showingGraph = true },
+      showGraph: { navigate(.graph) },
       select: { chat in
         showConversation()
         if store.current.id != chat.id { store.open(chat) }
@@ -297,11 +318,14 @@ struct ChatWindow: View {
           } label: {
             HStack(spacing: 5) {
               if store.current.members != nil {
-                Text("# " + store.current.title).font(.headline).lineLimit(1)
+                Label(store.current.title, systemImage: store.current.symbol ?? "number")
+                  .labelStyle(.titleAndIcon).font(.headline).lineLimit(1)
               } else {
+                if store.temporary {
+                  Image(systemName: "lock").accessibilityLabel("Temporary session")
+                }
                 Text(
-                  store.temporary
-                    ? "Temporary · " + store.model : store.connected ? store.model : "Choose model"
+                  store.defaultName
                 )
                 .font(.headline).lineLimit(1)
               }
@@ -312,20 +336,20 @@ struct ChatWindow: View {
               Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
             }.foregroundStyle(.primary).frame(minHeight: 44)
               .contentTransition(.opacity)
-              .animation(reduced ? nil : .smooth(duration: 0.24), value: store.model)
+              .animation(reduced ? nil : .smooth(duration: 0.24), value: store.defaultName)
           }.buttonStyle(.glass)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-          Button("New chat", systemImage: "square.and.pencil", action: newChat)
-            .keyboardShortcut("n")
-          Button {
-            store.open(temporary: !store.temporary)
-          } label: {
-            Label(
-              store.temporary ? "Exit temporary chat" : "Temporary chat",
-              systemImage: store.temporary
-                ? "checkmark.circle.fill" : "bubble.left.and.text.bubble.right")
-          }.disabled(store.busy)
+          if store.current.messages.isEmpty && store.current.members == nil {
+            Button {
+              store.open(temporary: !store.temporary)
+            } label: {
+              Label(
+                store.temporary ? "Exit temporary chat" : "Temporary chat",
+                systemImage: store.temporary
+                  ? "checkmark.circle.fill" : "bubble.left.and.text.bubble.right")
+            }.disabled(store.busy)
+          }
           Menu {
             if !store.temporary {
               if store.historyAllowed {
@@ -334,12 +358,9 @@ struct ChatWindow: View {
                 }
               } else {
                 Button("Use other chats…", systemImage: "bubble.left.and.bubble.right") {
-                  allowHistory = true
+                  store.askForHistory = true
                 }
               }
-            }
-            if store.current.members != nil {
-              Button("Change model", systemImage: "cpu") { panel = .models }
             }
             if (!store.current.messages.isEmpty || store.current.members != nil) && !store.temporary
             {
@@ -364,19 +385,23 @@ struct ChatWindow: View {
 struct History<Actions: View>: View {
   let store: Workspace
   @Binding var panel: Panel?
+  @Binding var selected: CollectionItem?
+  let page: Panel?
   let newChat: () -> Void
   let newChannel: () -> Void
   let showGraph: () -> Void
   let select: (Chat) -> Void
   let actions: (Chat) -> Actions
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @AppStorage("calm") private var calm = false
   @State private var query = ""
   @State private var editing: CollectionItem?
-  @State private var selected: CollectionItem?
   private var projects: some View {
     DisclosureGroup {
       ForEach(store.library.collections.filter { $0.project }) { project in
         Button {
           selected = project
+          panel = .collection
         } label: {
           Label(project.name, systemImage: project.symbol).lineLimit(1)
         }.contextMenu { Button("Edit") { editing = project } }
@@ -399,7 +424,10 @@ struct History<Actions: View>: View {
         }
         .contextMenu { actions(chat) }
       }
-      Button("Manage", systemImage: "ellipsis.circle") { selected = item }
+      Button("Manage", systemImage: "ellipsis.circle") {
+        selected = item
+        panel = .collection
+      }
     } label: {
       Label(item.name, systemImage: item.symbol).lineLimit(1)
         .contextMenu { Button("Edit") { editing = item } }
@@ -418,16 +446,14 @@ struct History<Actions: View>: View {
     }
     List {
       Button(action: newChat) { Label("New chat", systemImage: "square.and.pencil") }
+        .keyboardShortcut("n")
       if query.isEmpty {
         projects
-        DisclosureGroup {
+        Group {
           Button("Scheduled jobs", systemImage: "calendar") { panel = .schedule }
           Button("Agents", systemImage: "person.2") { panel = .agents }
           Button("Graph", systemImage: "point.3.connected.trianglepath.dotted", action: showGraph)
           Button("Library", systemImage: "tray.full") { panel = .library }
-          Button(action: newChannel) { Label("New channel", systemImage: "number") }
-        } label: {
-          Label("Tools", systemImage: "square.grid.2x2")
         }
       }
       let folders = store.library.collections.filter { !$0.project }
@@ -444,14 +470,14 @@ struct History<Actions: View>: View {
         $0.members != nil
           && (!query.isEmpty || $0.pinned || $0.folderID.map(folderIDs.contains) != true)
       }.sorted { $0.pinned && !$1.pinned }
-      if !channels.isEmpty {
+      if query.isEmpty || !channels.isEmpty {
         Section {
           ForEach(channels) { chat in
             Button {
               select(chat)
             } label: {
               HStack {
-                Image(systemName: "number").foregroundStyle(.secondary)
+                Image(systemName: chat.symbol ?? "number").foregroundStyle(.secondary)
                 Text(chat.title).lineLimit(1)
                 if chat.pinned { Image(systemName: "pin.fill").font(.caption2) }
                 Spacer()
@@ -463,12 +489,20 @@ struct History<Actions: View>: View {
             }
             .listRowBackground(
               RoundedRectangle(cornerRadius: 15).fill(
-                .white.opacity(chat.id == store.current.id ? 0.11 : 0))
+                .white.opacity(page == nil && chat.id == store.current.id ? 0.11 : 0))
             )
             .contextMenu { actions(chat) }
           }
         } header: {
-          Text("Channels")
+          HStack {
+            Text("Channels")
+            Spacer()
+            if query.isEmpty {
+              Button("New channel", systemImage: "plus", action: newChannel)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 36)
+                .disabled(store.busy)
+            }
+          }
         }
       }
       ForEach([true, false], id: \.self) { pinned in
@@ -487,7 +521,7 @@ struct History<Actions: View>: View {
               }
               .listRowBackground(
                 RoundedRectangle(cornerRadius: 15)
-                  .fill(.white.opacity(chat.id == store.current.id ? 0.10 : 0))
+                  .fill(.white.opacity(page == nil && chat.id == store.current.id ? 0.10 : 0))
               )
               .contextMenu { actions(chat) }
             }
@@ -502,6 +536,8 @@ struct History<Actions: View>: View {
       }
     }
     .listStyle(.sidebar)
+    .animation(reduceMotion || calm ? nil : .snappy(duration: 0.28), value: store.current.id)
+    .animation(reduceMotion || calm ? nil : .smooth(duration: 0.22), value: store.chats.map(\.id))
     .scrollContentBackground(.hidden)
     .background {
       Rectangle().fill(.black.opacity(0.65)).glassEffect(.regular, in: .rect(cornerRadius: 0))
@@ -509,18 +545,6 @@ struct History<Actions: View>: View {
     }
     .toolbarBackground(.hidden, for: .navigationBar)
     .sequelSheet(item: $editing) { CollectionEditor(store: store, item: $0) }
-    .fullScreenCover(item: $selected) { item in
-      NavigationStack {
-        CollectionContents(
-          store: store, item: item,
-          open: { chat in
-            selected = nil
-            select(chat)
-          }
-        )
-        .toolbar { Button("Done") { selected = nil } }
-      }
-    }
     .navigationTitle("Sequel")
     .navigationBarTitleDisplayMode(.inline)
     .searchable(

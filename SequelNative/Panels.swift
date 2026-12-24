@@ -11,7 +11,6 @@ struct Attachments: View {
   @State private var importing = false
   @State private var error: String?
   @State private var job: Schedule?
-  @State private var expanded = false
 
   var body: some View {
     NavigationStack {
@@ -29,7 +28,7 @@ struct Attachments: View {
         }
         Section {
           Button("Expand draft", systemImage: "arrow.up.left.and.arrow.down.right") {
-            expanded = true
+            panel = .draft
           }
           NavigationLink {
             InsertText(store: store, notes: false, close: { panel = nil })
@@ -52,9 +51,6 @@ struct Attachments: View {
       }
       .scrollContentBackground(.hidden)
       .navigationTitle("Add to chat").navigationBarTitleDisplayMode(.inline)
-      .fullScreenCover(isPresented: $expanded) {
-        DraftEditor(store: store, finish: { panel = nil })
-      }
       .sequelSheet(item: $job) { item in
         JobEditor(store: store, item: item) { saved in
           AppSession.refresh(store.library.tasks)
@@ -179,7 +175,6 @@ struct DraftEditor: View {
         .toolbar {
           Button("Done") {
             speech.stop()
-            dismiss()
             finish()
           }
         }

@@ -6,7 +6,7 @@ struct Conversation: View {
   @Bindable var store: Workspace
   @Binding var panel: Panel?
   var typing: FocusState<Bool>.Binding
-  @State private var expanded = false
+
   @State private var nearEnd = true
   @State private var speech = Dictation()
   @State private var snapshot = ""
@@ -71,7 +71,14 @@ struct Conversation: View {
       await Task.yield()
       modelAvailable = SystemLanguageModel.default.isAvailable
     }
-    .fullScreenCover(isPresented: $expanded) { DraftEditor(store: store) }
+
+    .sequelSheet(item: $store.proposedJob) { item in
+      JobEditor(store: store, item: item) { saved in
+        AppSession.refresh(store.library.tasks)
+        Task { await ScheduleRunner.notify(saved, requestPermission: true) }
+        store.proposedJob = nil
+      }
+    }
     .sequelSheet(item: $graphNote) { note in
       NoteEditor(note: note, exists: false) { edited in
         guard let edited else { return }
@@ -116,7 +123,7 @@ struct Conversation: View {
           if store.team.isEmpty {
             Button("Add agents") { panel = .participants }.buttonStyle(.glass)
           } else {
-            Text(store.team.map(\.name).joined(separator: " · "))
+            Label(store.lead?.name ?? "", systemImage: "crown.fill")
               .foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.center)
             Button("Channel settings") { panel = .participants }.buttonStyle(.plain)
           }
@@ -125,6 +132,12 @@ struct Conversation: View {
             Image("WelcomeMark").resizable().scaledToFit().frame(width: 68, height: 68)
               .scaleEffect(1.72, anchor: UnitPoint(x: 0.49, y: 0.48))
               .mask { SymbolMask().fill(style: FillStyle(eoFill: true)) }
+              .phaseAnimator([false, true]) { mark, up in
+                mark.scaleEffect(up && !reduced ? 1.035 : 1)
+                  .offset(y: up && !reduced ? -3 : 0)
+              } animation: { _ in
+                .easeInOut(duration: 2.6)
+              }
               .accessibilityHidden(true)
           }
           Text(store.temporary ? "Temporary chat" : "What can I help with?")
@@ -135,7 +148,7 @@ struct Conversation: View {
           }
         }
         if store.requiresAvailableDevice && modelAvailable == false {
-          Button("Connect a model") { panel = .models }
+          Button("Manage agents") { panel = .agents }
             .font(.subheadline.weight(.medium)).tint(.white).buttonStyle(.glass)
         }
       }.padding(.horizontal, 16).padding(.bottom, 24)
@@ -150,6 +163,13 @@ struct Conversation: View {
           ForEach(store.visibleMessages) { item in
             message(item)
               .transition(reduced ? .identity : .arrival(user: item.fromUser))
+          }
+          if store.ticket != nil {
+            Label("Processing on OpenAI · Safe to close", systemImage: "cloud").font(.caption)
+              .foregroundStyle(.secondary)
+          }
+          if let request = store.pendingAction {
+            PermissionReview(request: request, store: store, panel: $panel)
           }
           if !store.busy
             && ((store.current.members == nil && store.current.messages.last?.fromUser == true)
@@ -333,31 +353,12 @@ struct Conversation: View {
               }
             }
             .padding(.leading, 17).padding(.vertical, 15)
-            if store.current.members != nil && !store.team.isEmpty && !store.busy
-              && !speech.listening
-            {
-              Menu {
-                Button("Everyone", systemImage: "person.2") {
-                  store.address(nil)
-                  typing.wrappedValue = true
-                }
-                ForEach(store.team) { agent in
-                  Button(agent.name) {
-                    store.address(agent)
-                    typing.wrappedValue = true
-                  }
-                }
-              } label: {
-                Image(systemName: "at").frame(width: 44, height: 52).contentShape(Rectangle())
-              }.transition(reduced ? .identity : .scale(scale: 0.65).combined(with: .opacity))
-                .accessibilityLabel("Choose an agent")
-            }
             if !store.busy && !speech.listening && !store.draft.isEmpty
               && (width == .regular || store.current.members == nil)
             {
               Button {
                 typing.wrappedValue = false
-                expanded = true
+                panel = .draft
               } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(
                   .subheadline.weight(.medium)
@@ -386,9 +387,9 @@ struct Conversation: View {
     }
     .foregroundStyle(.white)
     .buttonStyle(.plain)
-    .sensoryFeedback(.selection, trigger: store.addressed?.id) { _, _ in touch }
+    .sensoryFeedback(.selection, trigger: store.lead?.id) { _, _ in touch }
     .sensoryFeedback(.impact(weight: .light), trigger: store.busy) { _, new in touch && new }
-    .animation(motion, value: store.addressed?.id)
+    .animation(motion, value: store.lead?.id)
     .animation(motion, value: store.canSend)
     .animation(motion, value: store.draft.isEmpty)
     .animation(motion, value: store.busy)
@@ -416,7 +417,7 @@ struct Conversation: View {
       speech.stop()
     } else if store.canSend {
       if store.requiresAvailableDevice && !SystemLanguageModel.default.isAvailable {
-        panel = .models
+        panel = .agents
       } else {
         store.send()
       }
@@ -436,5 +437,65 @@ private struct ReplyControlStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.frame(width: 44, height: 44).contentShape(Rectangle())
       .opacity(configuration.isPressed ? 0.45 : 1)
+  }
+}
+
+private struct PermissionReview: View {
+  let request: ActionRequest
+  let store: Workspace
+  @Binding var panel: Panel?
+  @State private var review = false
+  var body: some View {
+    Button("Review request", systemImage: "hand.raised") { review = true }
+      .buttonStyle(.glass)
+      .sequelSheet(isPresented: $review) {
+        NavigationStack {
+          Form {
+            Section("Requested by") {
+              Text(request.agent.name)
+              Text(store.current.title)
+            }
+            Section("One action") {
+              Text(request.label).font(.headline)
+              if !request.name.isEmpty { Text(verbatim: request.name) }
+              if !request.text.isEmpty { Text(verbatim: request.text) }
+              if request.payload.action == .createChannel { Text("Lead · " + request.agent.name) }
+              if request.payload.action == .createAgent {
+                Text("Uses the requesting agent’s primary model.")
+              }
+              if request.payload.action == .deleteChat {
+                Text("Deletes this chat on paired devices too.").foregroundStyle(.red)
+              }
+            }
+            Button("Allow once", role: request.payload.action == .deleteChat ? .destructive : nil) {
+              review = false
+              store.approve(request) { kind in
+                switch kind {
+                case .openAccounts: panel = .accounts
+                case .openDraft: panel = .draft
+                case .openAgents: panel = .agents
+                case .openLibrary: panel = .library
+                case .openGraph: panel = .graph
+                case .openSchedule: panel = .schedule
+                case .openSettings: panel = .settings
+                case .openProviders: panel = .providers
+                case .openUsage: panel = .usage
+                case .openDiagnostics: panel = .diagnostics
+                case .openSync: panel = .sync
+                case .openMCP: panel = .tools
+                case .attachFile: panel = .attachments
+                case .editChannel: if store.current.members != nil { panel = .participants }
+                case .requestHistory: store.askForHistory = true
+                default: break
+                }
+              }
+            }.disabled(store.busy)
+            Button("Deny", role: .cancel) {
+              review = false
+              store.pendingAction = nil
+            }
+          }.navigationTitle("Agent permission").navigationBarTitleDisplayMode(.inline)
+        }
+      }
   }
 }

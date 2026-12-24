@@ -31,19 +31,23 @@ struct AgentLibrary: View {
                     .secondary)
                 }
                 Spacer()
+                if store.defaultAgent == agent {
+                  Image(systemName: "checkmark.circle.fill").accessibilityLabel("Default agent")
+                }
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
               }.contentShape(Rectangle())
             }.buttonStyle(.plain)
               .swipeActions(edge: .leading) {
                 Button("Chat", systemImage: "bubble.left") {
                   store.start(agent)
-                  dismiss()
                 }
               }
               .contextMenu {
                 Button("Chat", systemImage: "bubble.left") {
                   store.start(agent)
-                  dismiss()
+                }
+                Button("Set as default", systemImage: "checkmark.circle") {
+                  store.chooseDefault(agent.id)
                 }
                 Button("Edit", systemImage: "pencil") { editing = agent }
                 Button("Duplicate", systemImage: "plus.square.on.square") {
@@ -59,17 +63,17 @@ struct AgentLibrary: View {
 
       .navigationTitle("Agents")
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }
-        }
+
         if !store.agents.isEmpty {
           ToolbarItem(placement: .primaryAction) {
             Button("New agent", systemImage: "plus") { editing = Agent() }
           }
         }
       }
-      .fullScreenCover(item: $editing) { agent in
-        AgentEditor(store: store, agent: agent)
+      .navigationDestination(
+        isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })
+      ) {
+        if let agent = editing { AgentEditor(store: store, agent: agent) }
       }
     }
   }
@@ -95,7 +99,7 @@ struct AgentEditor: View {
   private var exists: Bool { store.agents.contains { $0.id == agent.id } }
 
   var body: some View {
-    NavigationStack {
+    Group {
       Form {
         AgentDesign(store: store, agent: $agent)
         Section("Name") { TextField("Agent name", text: $agent.name).submitLabel(.done) }
@@ -151,6 +155,7 @@ struct AgentEditor: View {
             return nil
           })
       }
+      .navigationBarBackButtonHidden(true)
       .navigationTitle(exists ? "Edit agent" : "New agent")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -180,6 +185,7 @@ struct ChannelSheet: View {
   let creating: Bool
   @State private var name: String
   @State private var selected: [UUID]
+  @State private var icon: String
   @State private var adding = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var systemMotion
@@ -189,6 +195,7 @@ struct ChannelSheet: View {
   init(store: Workspace, creating: Bool) {
     self.store = store
     self.creating = creating
+    _icon = State(initialValue: creating ? "number" : store.current.symbol ?? "number")
     _name = State(initialValue: creating ? "" : store.current.title)
     _selected = State(initialValue: creating ? [] : store.team.map(\.id))
   }
@@ -198,6 +205,7 @@ struct ChannelSheet: View {
       Form {
         Section("Channel name") {
           TextField("Name", text: $name).submitLabel(.done)
+          IconGrid(selection: $icon)
         }
         Section {
           ForEach(store.agents) { agent in
@@ -225,9 +233,7 @@ struct ChannelSheet: View {
                 }
                 Spacer()
                 if let index = selected.firstIndex(of: agent.id) {
-                  Text("\(index + 1)").monospacedDigit().foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("Reply position \(index + 1)")
+                  if index == 0 { Image(systemName: "crown.fill").accessibilityLabel("Lead") }
                   Image(systemName: "checkmark").transition(.opacity)
                 }
               }.contentShape(Rectangle())
@@ -241,11 +247,23 @@ struct ChannelSheet: View {
             Text("Create your first agent to start a channel.")
           } else {
             Text(
-              "Agents reply in selection order. Each provider receives the conversation and earlier replies. Type @ to address one agent."
+              "Only the lead receives your prompt and replies. Choose another lead to change the speaker."
             )
           }
         }
-        LabeledContent("Default model", value: store.model)
+        if let first = selected.first {
+          Picker(
+            "Lead",
+            selection: Binding(
+              get: { selected.first ?? first },
+              set: { id in
+                selected.removeAll { $0 == id }
+                selected.insert(id, at: 0)
+              })
+          ) {
+            ForEach(store.resolve(selected)) { agent in Text(agent.name).tag(agent.id) }
+          }
+        }
       }
       .scrollContentBackground(.hidden)
 
@@ -257,14 +275,14 @@ struct ChannelSheet: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save", systemImage: "checkmark") {
-            store.configureChannel(name, members: selected, creating: creating)
+            store.configureChannel(name, members: selected, creating: creating, symbol: icon)
             dismiss()
           }.disabled(
             selected.isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
               || store.busy)
         }
       }
-      .fullScreenCover(isPresented: $adding) {
+      .navigationDestination(isPresented: $adding) {
         AgentEditor(store: store, agent: Agent()) { agent in selected.append(agent.id) }
       }
     }
@@ -282,7 +300,7 @@ private struct AgentModels: View {
   private var model: String { agent.style?.model ?? "" }
   private var primaryLabel: String {
     guard let provider else {
-      return agent.providerID == nil ? "Follow chat · " + store.model : "Choose provider"
+      return agent.providerID == nil ? "On device" : "Choose provider"
     }
     if !model.isEmpty { return model }
     return provider.model.isEmpty ? "Choose model" : "Default · " + provider.model
@@ -308,7 +326,7 @@ private struct AgentModels: View {
             }
           })
       ) {
-        Text("Follow chat").tag(nil as UUID?)
+        Text("On device").tag(nil as UUID?)
         if let id = agent.providerID, provider == nil { Text("Provider removed").tag(Optional(id)) }
         ForEach(store.providers.services) { service in
           Text(service.label).tag(Optional(service.id))
@@ -383,4 +401,58 @@ private struct AgentModels: View {
     withAnimation(reduced || calm ? nil : .snappy) { agent.backups = list }
   }
 
+}
+
+struct DefaultAgentMenu: View {
+  let store: Workspace
+  var body: some View {
+    Picker(
+      "Default agent", selection: Binding(get: { store.defaultAgent?.id }, set: store.chooseDefault)
+    ) {
+      Text("Sequel · On device").tag(nil as UUID?)
+      ForEach(store.agents) { agent in Text(agent.name).tag(Optional(agent.id)) }
+    }
+  }
+}
+
+struct DefaultAgents: View {
+  let store: Workspace
+  let manage: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    NavigationStack {
+      List {
+        Button {
+          store.chooseDefault(nil)
+          dismiss()
+        } label: {
+          HStack {
+            Label("Sequel · On device", systemImage: "iphone")
+            Spacer()
+            if store.defaultAgent == nil { Image(systemName: "checkmark") }
+          }
+        }
+        ForEach(store.agents) { agent in
+          Button {
+            store.chooseDefault(agent.id)
+            dismiss()
+          } label: {
+            HStack {
+              AgentAvatar(style: agent.style ?? AgentStyle(), size: 36)
+              VStack(alignment: .leading) {
+                Text(agent.name)
+                Text(
+                  store.provider(for: agent).map { agent.overrides($0).model }
+                    ?? (agent.providerID == nil ? "On device" : "Provider removed")
+                ).font(.caption).foregroundStyle(.secondary)
+              }
+              Spacer()
+              if store.defaultAgent == agent { Image(systemName: "checkmark") }
+            }
+          }
+        }
+        Button("Manage agents", systemImage: "person.2", action: manage)
+      }.navigationTitle("Default agent").navigationBarTitleDisplayMode(.inline)
+    }
+  }
 }

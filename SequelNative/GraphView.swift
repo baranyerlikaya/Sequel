@@ -117,11 +117,21 @@ struct GraphView: View {
         .task(id: revision) { await build(size) }
         .onChange(of: size) { _, new in if selected == nil { fit(new) } }
       }
+      .navigationDestination(
+        isPresented: Binding(
+          get: { agent != nil },
+          set: {
+            if !$0 {
+              agent = nil
+              revision += 1
+            }
+          })
+      ) {
+        if let agent { AgentEditor(store: store, agent: agent) }
+      }
       .navigationTitle("Graph").navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Close", systemImage: "xmark") { dismiss() }
-        }
+
         ToolbarItemGroup(placement: .primaryAction) {
           Button("Find", systemImage: "magnifyingglass") { browser = .search }.disabled(
             graph.nodes.isEmpty)
@@ -191,9 +201,7 @@ struct GraphView: View {
         }
       }
     }
-    .sequelSheet(item: $agent, onDismiss: { revision += 1 }) { agent in
-      AgentEditor(store: store, agent: agent)
-    }
+
     .alert(
       "Graph", isPresented: Binding(get: { warning != nil }, set: { if !$0 { warning = nil } })
     ) {
@@ -352,7 +360,6 @@ struct GraphView: View {
           Button(node.kind == .agent || node.kind == .note ? "Edit" : "Open") {
             if let chat = store.chats.first(where: { $0.id.uuidString == node.id }) {
               openChat(chat)
-              dismiss()
             } else if let note = doc.notes.first(where: { $0.id.uuidString == node.id }) {
               editing = note
             } else {
