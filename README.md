@@ -1,3 +1,5 @@
+> **iPhone and iPad** · [Sequel native app and Xcode setup](NATIVE.md)
+
 <div align="center">
 
 <img src="assets/app_icon.png" alt="Kelivo" width="112" />

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Sequel · iOS Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101010;color:#fff;font:15px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:-.012em}
+main{margin:auto;max-width:1080px;padding:18px 18px max(24px,env(safe-area-inset-bottom))}
+header,nav,footer,section{display:flex;align-items:center;gap:6px}
+header,section{justify-content:space-between}
+h1{font-size:23px;letter-spacing:-.05em;margin:0}
+nav{border-radius:40px;background:#242424;padding:4px}
+button,a{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button{background:none;border:none;border-radius:24px;font-size:14px;font-weight:520;padding:8px 16px;white-space:nowrap}
+button[aria-pressed=true]{background:#fff;color:#080808}
+section{overflow:auto;margin:12px -18px;padding:0 16px;scrollbar-width:none;justify-content:safe center}
+section button{padding:9px 12px;color:#bbb}
+section button[aria-pressed=true]{color:#fff;background:#2c2c2c}
+figure{margin:0;display:grid;justify-items:center;gap:14px}
+#full{display:block;max-width:100%}
+img{display:block;max-width:100%;width:auto;height:auto;max-height:calc(100svh - 185px);margin:auto}
+figcaption{color:#b5b5b5;font-size:13px;display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+a{color:white;text-decoration:none}
+a:hover{text-decoration:underline}
+p{text-align:center;font-size:14px;color:#aaa;max-width:510px;margin:22px auto 16px;text-wrap:balance}
+footer{justify-content:center;gap:24px;flex-wrap:wrap;font-size:14px}
+@media(max-height:510px){img{max-height:none;max-width:min(100%,680px)}}
+</style>
+<main>
+<header><h1>Sequel</h1><nav aria-label="Device"><button>iPhone</button><button>iPad</button></nav></header>
+<section aria-label="Screen"></section>
+<figure>
+<a id="full" href="iPhone-channel.png"><img alt="Sequel channel on iPhone" src="iPhone-channel.png"></a>
+<figcaption><span id="caption" aria-live="polite"></span><a id="raw" href="iPhone-channel.png">Full resolution ↗</a></figcaption>
+</figure>
+<p>Sequel starts with an empty agent library. The Writing channel uses sample conversations added only to the simulator.</p>
+<footer><a href="Sequel-iOS.zip" download>All screenshots ↓</a></footer>
+</main>
+<script>
+const screens={channel:'Channel',mention:'Mention',members:'Reply order',start:'New chat',agents:'Agents',editor:'New agent',history:'History'};
+const names=Object.keys(screens), tabs=document.querySelector('section'), devices=[...document.querySelectorAll('nav button')], shot=document.querySelector('img');
+let [device,page]=location.hash.slice(1).split('/');
+if(!devices.some(b=>b.textContent===device))device='iPhone';
+if(!names.includes(page))page='channel';
+devices.forEach(b=>b.onclick=()=>{device=b.textContent;show()});
+for(const [id,title] of Object.entries(screens)){
+ const b=document.createElement('button');b.textContent=title;b.onclick=()=>{page=id;show()};tabs.append(b);
+}
+function show(){
+ devices.forEach(b=>b.setAttribute('aria-pressed',b.textContent===device));
+ [...tabs.children].forEach((b,i)=>{const active=names[i]===page;b.setAttribute('aria-pressed',active);if(active)tabs.scrollLeft=b.offsetLeft-(tabs.clientWidth-b.clientWidth)/2});
+ const file=device+'-'+page+'.png';
+ document.querySelector('#full').href=document.querySelector('#raw').href=shot.src=file;
+ shot.alt=screens[page]+' on '+device;
+ document.querySelector('#caption').textContent=device+' · '+(device==='iPhone'?'iOS':'iPadOS')+' 26 Simulator';
+ history.replaceState(null,'','#'+device+'/'+page)
+}
+function move(d){page=names[(names.indexOf(page)+names.length+d)%names.length];show()}
+addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight'].includes(e.key))move(e.key==='ArrowLeft'?-1:1)});
+let start;
+shot.addEventListener('touchstart',e=>start=e.touches.length===1?e.touches[0]:null,{passive:true});
+shot.addEventListener('touchend',e=>{if(!start||e.touches.length||window.visualViewport?.scale>1)return;
+let dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;
+if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.6)move(dx>0?-1:1)},{passive:true});
+show();
+</script>
+</html>

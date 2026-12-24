@@ -1,0 +1,136 @@
+# Sequel for iPhone and iPad
+
+Open **Sequel.xcodeproj** at the repository root with Xcode 26 or later. Choose the Sequel scheme and an iOS 26 or iPadOS 26 destination. The project uses system frameworks only. For device signing, select your development team and a bundle ID available to it.
+
+The native app has its own bundle, sandbox and Keychain. Existing conversations, extensions, automations and provider accounts from the original cross-platform app are separate. The native target includes chat, search, temporary sessions, attachments, dictation, agent channels, a local knowledge graph and multiple model providers.
+
+## First conversation
+
+On a supported device with Apple Intelligence enabled and its model downloaded, select **On device** from the title menu. The on-device model receives recent text only. For a remote model, open **Settings → Providers → Add provider**. Choose a preset or enter your own HTTPS base URL, including the version path. Choose the API protocol and supply the provider key if required. Tap the checkmark to fetch the model catalog and set an initial model automatically. If the provider does not list models, save it without models and use **Models → Add ID** later. Use the chat title to switch providers and models. In a channel, use **More → Change model**.
+
+The app supports streaming Chat Completions, OpenAI Responses, Anthropic Messages and Google Gemini. Each provider has its own Keychain entry, optional system instructions, temperature, output token limit and history window. Changing the endpoint clears the draft key. Fetching models calls the provider’s models endpoint without a conversation. Sequel follows Gemini page tokens and Anthropic cursors. Other providers may restrict catalog access, return non-chat models or use unsupported pagination. Presets supply endpoints only. Multiple-key rotation and proxies are outside this build.
+
+Version 2.0 migrates legacy native provider profiles and encrypts workspace files when opened. Back up important text before upgrading. Older releases cannot read upgraded files. Keep the same signing team and app identifier when updating. A fresh installation or different signing identity may lose access to existing data.
+
+Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
+
+## Sequel 2.7
+
+In the agent editor, tap **Model** or **Add backup**. The model list opens inside the editor. Tap a model to check it, then **Done** to apply it to the draft. Back cancels the selection. Save the agent to keep the draft. Invalid or duplicate choices leave the picker open.
+
+## Sequel 2.6
+
+In **Agents → Create agent** or the agent editor, use **Primary → Provider** to choose an account and **Model** to select a specific model. If you start with **Follow chat**, the model picker searches all your saved providers. Confirming a result pins the provider and model to the agent. **Use provider default** follows future model changes on that account. These choices leave the chat model unchanged.
+
+**Add backup** accepts a specific model or the default of a connected provider. Use the ellipsis to reorder, replace or remove backups. The same provider can appear with different models. Duplicate destinations and stale backup endpoints are skipped. A removed primary provider must be reassigned. Backups can receive the conversation, attachments and agent instructions. Review each provider's terms before adding one.
+
+Before any text is displayed, a timeout, rate limit, unavailable model, selected HTTP errors or an empty response can trigger the next backup. Cancellation and an interrupted partial reply stop retries. Daily limits apply to each attempt. A successful backup is identified below the agent's name. The next turn starts with the primary again.
+
+Scheduled agent jobs list their backup endpoints and models at confirmation. Re-save a job to approve new backups. The runner only uses backups that are still on the agent and that match the saved approval. Tool jobs have no model retries.
+
+## Sequel 2.5
+
+**Add provider → OAuth sign-in** and **Subscriptions** share sign-in options. Google Gemini requires a Google Cloud project with the Generative Language API enabled and a registered public iOS client matching the signed bundle ID shown in the form. Enable the custom URL scheme and configure the OAuth consent screen. Review the cloud-platform and generative-language.retriever permissions before authorizing. The project ID is sent in the Google quota header. Gemini consumer plans do not establish API credit.
+
+GitHub Models and Hugging Face use a public client ID registered for device flow with models:read or inference-api access respectively. The generic registered OAuth option is for providers that accept public PKCE clients and bearer tokens. Use only trusted endpoints. API keys are available separately.
+
+**Agents → Avatar** now uses a two-eyed animated shape with optional color. Existing user photos are preserved. Use **Use shape avatar** to replace a photo. The avatar preview stays above the mood and color controls while scrolling.
+
+## Sequel 2.4
+
+The monochrome app icon and animated welcome symbol use the same original 3D curve. NativeTests/Chrome/render.sh generates the app icon and Flow.bin using a C++ compiler, ImageMagick and FFmpeg. Supply an absolute MP4 output path to render the standalone motion preview. The app memory-maps the bundled loop and renders individual transparent frames at 24 fps. The background stays black. Silver highlights follow the contours of controls, cards and bubbles. The composer responds to typing and dashboard cards react to scrolling. The system Reduce Motion setting or the in-app Reduce animations switch holds these effects still.
+
+## Features from Sequel 2.1
+
+- **Models** opens from the chat title or Settings → Active model. Search locally, narrow the list to a provider or use **Find models** on the account you want to query. If discovery is unavailable, **Add ID** saves and selects the entered ID. An agent with an assigned provider has its own model picker. It does not change the active chat model.
+- **Composer** provides a full-screen draft editor, dictation, character count, saved snippets, graph note insertion, optional MCP results and file imports. Text imports are limited to 100 KB. PDF import reads selectable text from unlocked documents up to 15 MB and 200 pages. The same text limit applies. Inspect imported text before sending. Expand the draft, then tap the menu to save snippets. Temporary chats cannot save snippets or create jobs from drafts.
+- **Sidebar → Chats** shows expandable folders and projects. Expand a collection to open a chat, start one inside it or manage membership. Long-press a collection to edit it. On iOS 26 the background uses the system glass effect. Dashboard opens full screen. Half-height panels use the same expandable system sheet design.
+- **Scheduled jobs** supports once, hourly, weekdays, daily and weekly. Select **Usage report** to test without a model. AI actions run a saved agent, a single model or a project digest. A digest includes the project brief and the last 2,400 characters of up to 12 recent chats. An MCP job calls a selected tool with fixed JSON arguments, which can cause external changes. Automatic execution requires confirmation at setup. Tap a job to run, pause, resume, edit or inspect the most recent 30 attempts. Swipe to delete. Results are also saved in Library → Jobs.
+- **Timing** depends on iOS background refresh and device data protection. Open and unlock Sequel for catch-up. The app requests background refresh when app lock is off. A locked device, disabled refresh or a force-quit can delay jobs. Missed intervals coalesce into one attempt. A running operation may be interrupted and external actions cannot be rolled back. Notifications are generic reminders and do not confirm completion.
+
+
+- **Settings → Subscriptions** starts browser-based device sign-in for ChatGPT/Codex, Kimi Code or Grok. Only approve a code you initiated. Open the connected account to discover models, enter a model ID, check plan usage where available or disconnect locally. Plan support, device login and client permissions depend on the provider. The device flows use the public client configuration from the upstream Kelivo implementation. Review the providers’ terms and client registration requirements before distribution.
+- **Other plans** include seven coding-plan key presets, custom HTTPS endpoints and a registered OAuth 2.0 client with PKCE. OAuth requires provider approval, a public client ID, the callback `sequel://oauth/callback` and a compatible inference endpoint. There are 32 API presets plus a custom option. A plan key, separately billed API key and consumer chat subscription have different access rights. Verify them directly with each provider.
+- **Settings → Usage and limits** reports requests, tokens, response times, failures and activity by model and agent over up to a year. Choose All models, On device or an individual provider for daily caps. Each attempt, including a temporary request, counts. Token counts are approximate if a provider omits usage. A reply in progress can exceed the cap.
+- **Library** contains folders, categories and projects. Long-press a chat and tap **Organize**. A chat can belong to one folder and one project and have a category. Use **Manage chats** to move existing conversations.
+- **Dashboard → Customize** lets you reorder, remove or add cards. A model can suggest an arrangement of supported cards using your instructions. The app validates the list before you review and save it.
+- **Settings → MCP servers** supports HTTPS Streamable HTTP with optional bearer tokens, tool discovery and manually approved calls. Choose **+ → Use a tool** to browse, submit JSON and optionally add a result to your draft. Agent assignments prioritize shortcuts. An explicitly authorized MCP job can repeat a tool call automatically. Tool servers receive the supplied arguments and can perform actions.
+- **Quick chat** and **Workspace** widgets use app links and show no private workspace content. The widget edition needs an additional signed app extension. Keep the extension when signing. The basic IPA contains only the main app. Both editions share the same bundle ID. In Xcode change both identifiers together, preserving the app prefix for the extension, and configure both signing teams.
+
+## Privacy and sharing
+
+App files for chats, agents, graph notes, providers, usage and automation use CryptoKit AES-GCM and iOS file protection. A device-bound Keychain entry holds the key. Credentials and the private sharing key use Keychain. The optional app lock uses device authentication. Preferences such as font size and lock state remain in UserDefaults. File metadata and system backups may remain visible. Do not remove the app or change its signing identity to update it. The key does not migrate to a new device. There is no recovery service. The app cannot erase historical copies or protect a compromised device.
+
+Remote models receive the messages, instructions and attachments you send. Servers and providers have their own retention rules. Explicit text export and clipboard operations expose readable data. Use an on-device model and avoid external tools if the content must stay local.
+
+**Library → Receive project** displays your device public key. Verify both public keys over a trusted channel. The sender opens a project, taps **Share encrypted copy**, pastes the recipient key, and encrypts a text snapshot. Send the encrypted file or publish it through your own authenticated HTTPS IPFS Kubo API. The recipient supplies the verified sender public key and opens the file or downloads its content ID. CryptoKit authenticated HPKE binds the copy to the sender and recipient. IPFS can retain ciphertext, the sender public key and network metadata indefinitely. Recipients can read and redistribute decrypted text. This is a point-in-time copy without live synchronization, revocation, photos or author credentials.
+
+## Agent channels
+
+Open **Agents** in the sidebar or conversation menu. The library starts empty. Create an agent with your own name and instructions. By default the agent follows the chat model. Optionally assign a provider and choose a model or its default. Removing a provider blocks its assigned agents until you change their settings. Earlier messages retain their attribution.
+
+Tap the avatar to customize a two-eyed shape. Select one of six moods and eight colors, or choose a photo and adjust its framing. Choose Natural, Float or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
+
+Choose **New channel** and select agents in reply order. Tap the channel name to change membership or order. Each provider can receive previous replies and attachments. A channel runs agents in order, with additional requests only when configured backups are needed. Use **@** to ask just one member. Unknown mentions do not send.
+
+## Graph
+
+Open **Graph** in the sidebar or the chat menu. The graph reads saved conversations, current channel memberships, local notes and your agents. It excludes temporary sessions. A long press on a saved message reveals **Save to Graph**, which makes an editable local copy linked to that conversation.
+
+- Tap **+** to write a note. Reference a unique title with `[[title]]` or `[[title|label]]`. A shared `#tag` links items through a tag node. Automatic text matches come from note titles and bodies, conversation titles and user messages.
+- Tap a node and choose the link icon to add or remove a manual link. Manual links survive title changes. **Focus** shows only the selected node and immediate neighbors. Use the list icon to navigate connections.
+- Pinch to zoom, drag the grid to pan, or drag a node to save its position. Use the graph menu to reset positions. Find lets you select a node by name.
+- Notes, layout and manual links stay in the local app sandbox. Notes saved from a conversation persist independently when you delete the source chat. Graph content is never appended to prompts. References you type into a chat are part of its message text.
+- This feature uses a local graph and does not access or sync an Obsidian vault.
+
+**Settings** also includes text size, spacing, auto-scroll, haptics, motion, graph labels, grid and tag controls, and a share action for saved chat text. System Reduce Motion takes precedence.
+
+## Controls
+
+- Use the system back gesture for history on iPhone. On iPad, toggle the sidebar or resize the window.
+- Long-press a message to copy, share, edit a prompt as a new chat or regenerate a response. Long-press a conversation to pin, rename, share or delete it.
+- Press Command-N for a new chat or Command-Return to send a draft.
+- Closing a conversation stops its active reply. Saved threads retain partial text. Drafts remain in memory while switching between saved threads.
+
+## Build and check
+
+On macOS with Xcode 26 and its simulator SDK installed, run the following from the project root.
+
+```sh
+xcodebuild -project Sequel.xcodeproj -scheme Sequel -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+The core checks use Foundation. Linux also exercises the workspace with a deterministic reply and in-memory credential doubles.
+
+```sh
+swiftc SequelNative/Chat.swift SequelNative/Knowledge.swift SequelNative/Providers.swift SequelNative/Personal.swift SequelNative/Workspace.swift NativeTests/*.swift -o /tmp/sequel-checks
+/tmp/sequel-checks
+```
+
+Run these core checks on Linux. Use `bash NativeTests/Jobs/check.sh` for the runner, with local doubles for the tool, notification and model services. The doubles in NativeTests do not exercise Apple Keychain, CryptoKit, network access or rendering. Use the Xcode target for device testing.
+
+## Native screenshots
+
+With Xcode 26 and the iOS 26 simulator runtime installed, run `bash NativeTests/capture.sh`. It builds the app with a simulator-only launch switch and creates fresh iPhone and iPad simulators. It captures the empty app before adding isolated test records for the channel views. The screenshots in `Captures` come from `xcrun simctl io screenshot`. Normal launches never seed accounts, agents or messages.
+
+On a Mac, open `NativeTests/Capture.command` or use `bash NativeTests/Capture.command` from the project root to open a local gallery after capture. Each run creates a new folder with fourteen unmodified PNGs, a ZIP and the gallery. The first three screens on each device show a clean installation. The remaining four use sample data for the channel, a directed mention, reply order and history.
+
+## iPad app playground
+
+Run `bash NativeTests/Playground/package.sh` to create `Sequel-iPad.zip`. Extract it in Files on iPadOS 26. Open the resulting `Sequel.swiftpm` in Swift Playground 4.7 or later and tap Run. The playground shares the main app Swift sources. It omits app lock, background refresh and WidgetKit. Registered OAuth depends on the callback scheme in the main app. To inspect the native channel UI without connecting a provider, create two agents in **Agents**, choose **New channel** and select them. Replies require an available model.
+
+Use **More → Phone width** in the iPad app playground to constrain the conversation to 393 points and switch to the compact navigation layout. Toggle it again to restore the sidebar. The keyboard, sheets and safe areas still belong to the iPad. This tool is exclusive to the playground and is omitted from the Xcode app.
+
+The Swift package is a directory that Files presents as a single item. In the editor sidebar, choose **ContentView.swift** to inspect its SwiftUI preview, or press Run to launch the whole app. Both use the same root view. The app needs no microphone permissions at launch.
+
+## Browser layout review
+
+Serve `NativeTests/WebPreview` over HTTP for an interactive review of the original 1.0 chat layout. The browser preview predates the native 1.1 graph, settings and provider features. Use `/?example` to open the sample writing conversation directly. The example is separate from the agent library. The preview uses browser blur, keeps edits in memory and sends no model requests. The Swift app remains the reference for native materials and system interactions.
+
+## Device build for testing
+
+The unsigned IPA targets ARM64 iPhones and iPads running version 26 or later. Its bundle identifier is `app.sequel.nativechat`. It requires a valid Apple signing identity and a matching provisioning profile for the intended device before installation. Opening an unsigned IPA in Files does not install it.
+
+The test build was cross-compiled on Linux with Swift 6.2 and linked with LLVM LLD 19. It used Swift interfaces and headers from the [iOS 26.0 SDK mirror](https://github.com/xybp888/iOS-SDKs/releases/tag/iOS26.0-SDKs) and 26.5 text-based linker stubs for Symbols, PhotosUI, _PhotosUI_SwiftUI, FoundationModels, CoreGraphics, CryptoKit, LocalAuthentication, UserNotifications, WidgetKit, AppIntents and libswiftCore from the same repository. The device build also used [LLVM compiler-rt’s OS version check](https://github.com/llvm/llvm-project/blob/llvmorg-19.1.7/compiler-rt/lib/builtins/os_version_check.c) under Apache 2.0 with the LLVM exception. It uses PNG icon variants in place of an Xcode asset catalog. The SDK and toolchain are external build dependencies.
+
+For a signed release, rebuild from source with Apple's SDK in Xcode 26 or later. Select the signing team and an available bundle ID, choose a device destination and use Product → Archive. In Organizer, select Distribute App and choose a distribution method supported by the team. Keep signing material outside the repository.

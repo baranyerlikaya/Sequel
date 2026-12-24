@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Sequel uses the microphone to dictate a message.";
+"NSSpeechRecognitionUsageDescription" = "Sequel transcribes your voice on device into a draft.";
+"NSFaceIDUsageDescription" = "Unlock your private Sequel workspace.";

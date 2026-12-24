@@ -1,0 +1,31 @@
+// swift-tools-version: 5.9
+import AppleProductTypes
+import PackageDescription
+
+let package = Package(
+    name: "Sequel",
+    platforms: [.iOS("26.0")],
+    products: [
+        .iOSApplication(
+            name: "Sequel",
+            targets: ["AppModule"],
+            bundleIdentifier: "app.sequel.playground",
+            displayVersion: "2.7",
+            bundleVersion: "10",
+            appIcon: .asset("AppIcon"),
+            accentColor: .asset("AccentColor"),
+            supportedDeviceFamilies: [.pad, .phone],
+            supportedInterfaceOrientations: [
+                .portrait, .landscapeRight, .landscapeLeft,
+                .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+            ],
+            capabilities: [
+                .microphone(purposeString: "Sequel uses the microphone to dictate a message."),
+                .speechRecognition(purposeString: "Sequel transcribes your voice on device into a draft."),
+                .outgoingNetworkConnections()
+            ],
+            appCategory: .productivity
+        )
+    ],
+    targets: [.executableTarget(name: "AppModule", path: ".", exclude: ["LICENSE"], resources: [.copy("Flow.bin")])]
+)

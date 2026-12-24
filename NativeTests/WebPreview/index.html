@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#000000" />
+    <title>Sequel · Web preview</title>
+    <link rel="stylesheet" href="screen.css" />
+    <script src="preview.js" defer></script>
+  </head>
+  <body>
+    <div id="layout">
+      <aside aria-label="History" id="sidebar">
+        <div class="bar">
+          <strong>Sequel</strong
+          ><button data-icon="close" data-act="hide" aria-label="Close sidebar"></button>
+        </div>
+        <label class="search"
+          ><span data-icon="search"></span
+          ><input id="search" autocomplete="off" placeholder="Search chats"
+        /></label>
+        <nav>
+          <button data-act="new"><span data-icon="compose"></span>New chat</button>
+          <button data-act="agents"><span data-icon="people"></span>Agents</button>
+        </nav>
+        <div id="history"></div>
+        <footer>
+          <button data-act="example"><span data-icon="sample"></span>Example channel</button>
+          <button data-act="info"><span data-icon="info"></span>About this preview</button>
+        </footer>
+      </aside>
+      <button id="shade" data-act="hide" aria-label="Dismiss sidebar"></button>
+      <main>
+        <header>
+          <button
+            class="glass"
+            data-act="toggle"
+            aria-label="Show or hide chats"
+            data-icon="panel"
+          ></button>
+          <button data-act="title" id="title">
+            <strong id="name">Sequel</strong><small>Web preview</small>
+          </button>
+          <div class="glass">
+            <button aria-label="New chat" data-act="new" data-icon="compose"></button>
+            <button aria-label="More" data-act="menu" data-icon="dots"></button>
+          </div>
+        </header>
+        <div id="feed" tabindex="0" aria-label="Messages">
+          <div id="thread">
+            <div class="welcome">
+              <h1>What can I help with?</h1>
+              <p>Sequel · Web preview</p>
+              <a href="channel.png">View the channel image</a>
+            </div>
+          </div>
+        </div>
+        <div id="bottom">
+          <form id="composer" class="glass">
+            <button type="button" data-icon="plus" data-act="menu" aria-label="Add"></button>
+            <textarea
+              id="draft"
+              rows="1"
+              aria-label="Message"
+              placeholder="Ask anything"
+            ></textarea>
+            <button
+              type="button"
+              id="mention"
+              data-act="mention"
+              data-icon="at"
+              aria-label="Choose an agent"
+              hidden
+            ></button>
+            <button id="send" type="submit" aria-label="Send" disabled>
+              <span data-icon="arrow"></span>
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+    <dialog aria-labelledby="heading" id="dialog"><form id="sheet"></form></dialog>
+  </body>
+</html>

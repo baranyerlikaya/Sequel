@@ -1,0 +1,363 @@
+import Foundation
+
+struct CollectionItem: Identifiable, Codable, Equatable {
+  var id = UUID()
+  var name = ""
+  var project = false
+  var brief = ""
+  var symbol = "folder"
+}
+
+enum Card: String, CaseIterable, Codable, Identifiable {
+  case activity = "Activity"
+  case conversations = "Recent chats"
+  case favorites = "Pinned"
+  case projects = "Projects"
+  case agents = "Agents"
+  case schedule = "Schedule"
+  case limits = "Limits"
+  case graph = "Graph"
+  var id: String { rawValue }
+  var title: String { self == .schedule ? "Scheduled jobs" : rawValue }
+  var icon: String {
+    switch self {
+    case .activity: "chart.bar"
+    case .conversations: "bubble.left.and.bubble.right"
+    case .favorites: "pin"
+    case .projects: "square.stack.3d.up"
+    case .agents: "person.2"
+    case .schedule: "calendar"
+    case .limits: "gauge.with.dots.needle.50percent"
+    case .graph: "point.3.connected.trianglepath.dotted"
+    }
+  }
+  static func parse(_ reply: String) throws -> [Card] {
+    let data = Data(reply.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+    let list = try JSONDecoder().decode([Card].self, from: data)
+    guard !list.isEmpty, Set(list).count == list.count else { throw FeatureIssue.invalid }
+    return list
+  }
+}
+
+enum FeatureIssue: LocalizedError {
+  case invalid
+  case limit(String)
+  case unavailable, restricted
+  var errorDescription: String? {
+    switch self {
+    case .invalid: "Check the values and try again."
+    case .limit(let name): "The daily limit for \(name) has been reached. Review Usage in Settings."
+    case .unavailable: "This connection is no longer available. Choose another provider."
+    case .restricted: "The data could not be opened. Verify the recipient key and file."
+    }
+  }
+}
+
+struct MCPServer: Identifiable, Codable, Equatable {
+  var id = UUID()
+  var name = ""
+  var endpoint = ""
+  var account: String { "mcp." + id.uuidString + "." + endpoint }
+}
+
+enum JobAction: String, Codable, CaseIterable {
+  case agent = "Run agent"
+  case model = "Ask a model"
+  case digest = "Project digest"
+  case tool = "Run MCP tool"
+  case report = "Usage report"
+  var usesAI: Bool { self == .agent || self == .model || self == .digest }
+}
+struct JobRun: Codable, Identifiable, Equatable {
+  var id = UUID()
+  var started = Date()
+  var finished: Date?
+  var status = "Running"
+  var output: UUID?
+}
+struct Schedule: Identifiable, Codable, Equatable {
+  enum Cadence: String, Codable, CaseIterable {
+    case once = "Once"
+    case daily = "Daily"
+    case weekly = "Weekly"
+    case hourly = "Hourly"
+    case weekdays = "Weekdays"
+  }
+  var id = UUID()
+  var title = ""
+  var prompt = ""
+  var due = Date().addingTimeInterval(3600)
+  var cadence: Cadence = .once
+  var active = true
+  var auto = false
+  var service: UUID?
+  var endpoint: String?
+  var model: String?
+  var approvedBackups: [AgentBackup]?
+  var lastRun: Date?
+  var result: String?
+  var action: JobAction?
+  var agentID: UUID?
+  var projectID: UUID?
+  var serverID: UUID?
+  var tool: String?
+  var history: [JobRun]?
+  var kind: JobAction { action ?? .model }
+  mutating func advance(now: Date) {
+    lastRun = now
+    if cadence == .once {
+      active = false
+      return
+    }
+    let cal = Calendar.current
+    let fields: Set<Calendar.Component>
+    switch cadence {
+    case .hourly: fields = [.minute]
+    case .weekly: fields = [.weekday, .hour, .minute]
+    default: fields = [.hour, .minute]
+    }
+    let time = cal.dateComponents(fields, from: due)
+    if var next = cal.nextDate(after: now, matching: time, matchingPolicy: .nextTime) {
+      if cadence == .weekdays {
+        while [1, 7].contains(cal.component(.weekday, from: next)) {
+          guard let day = cal.date(byAdding: .day, value: 1, to: next) else {
+            active = false
+            return
+          }
+          next = day
+        }
+      }
+      due = next
+    } else {
+      active = false
+    }
+  }
+}
+
+struct Limits: Codable, Equatable {
+  var requests = 0
+  var tokens = 0
+  var active: Bool { requests > 0 || tokens > 0 }
+}
+
+struct TokenReport: Equatable {
+  var input: Int?
+  var output: Int?
+  var remaining: String?
+  mutating func accept(_ line: String) {
+    typealias Object = [String: Any]
+    guard line.hasPrefix("data:"), line.contains("usage"),
+      let obj = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? Object
+    else { return }
+    let inner = (obj["response"] as? Object) ?? (obj["message"] as? Object) ?? obj
+    guard let usage = (inner["usage"] as? Object) ?? (inner["usageMetadata"] as? Object) else {
+      return
+    }
+    let i =
+      (usage["prompt_tokens"] as? Int) ?? (usage["input_tokens"] as? Int)
+      ?? (usage["promptTokenCount"] as? Int)
+    let o =
+      (usage["completion_tokens"] as? Int) ?? (usage["output_tokens"] as? Int)
+      ?? (usage["candidatesTokenCount"] as? Int)
+    if let i { input = min(1_000_000_000, max(0, i)) }
+    if let o { output = min(1_000_000_000, max(0, o)) }
+  }
+}
+
+struct UsageEntry: Identifiable, Codable {
+  var id = UUID()
+  var date = Date()
+  var provider: String
+  var name: String
+  var model: String
+  var agent: String?
+  var input: Int
+  var output = 0
+  var estimated = true
+  var duration: Double = 0
+  var state = "Started"
+  var remaining: String?
+  var tokens: Int { input + output }
+}
+
+struct Library: Codable {
+  var collections: [CollectionItem] = []
+  var tasks: [Schedule] = []
+  var servers: [MCPServer] = []
+  var cards: [Card] = [.activity, .conversations, .schedule, .projects, .agents, .graph]
+  var limits: [String: Limits] = [:]
+  var usage: [UsageEntry] = []
+  var snippets: [GraphNote]?
+  func check(service: Connection?, now: Date = Date()) throws {
+    let id = service?.id.uuidString ?? "local"
+    for key in ["all", id] {
+      guard let limit = limits[key], limit.active else { continue }
+      let today = usage.filter {
+        (key == "all" || $0.provider == key) && Calendar.current.isDate($0.date, inSameDayAs: now)
+      }
+      if (limit.requests > 0 && today.count >= limit.requests)
+        || (limit.tokens > 0 && today.reduce(0) { $0 + $1.tokens } >= limit.tokens)
+      {
+        throw FeatureIssue.limit(key == "all" ? "all models" : service?.label ?? "On device")
+      }
+    }
+  }
+}
+
+enum OrbMood: String, CaseIterable, Codable {
+  case calm = "Calm"
+  case happy = "Happy"
+  case curious = "Curious"
+  case focused = "Focused"
+  case sleepy = "Sleepy"
+  case playful = "Playful"
+}
+
+enum OrbTint: String, CaseIterable, Codable {
+  case silver = "Silver"
+  case sky = "Sky"
+  case lilac = "Lilac"
+  case rose = "Rose"
+  case peach = "Peach"
+  case honey = "Honey"
+  case lime = "Lime"
+  case mint = "Mint"
+  var rgb: Int {
+    switch self {
+    case .silver: 0xE2E2E2
+    case .sky: 0x78BEFF
+    case .lilac: 0xBAA1FF
+    case .rose: 0xFF92B8
+    case .peach: 0xFF9979
+    case .honey: 0xFFD16F
+    case .lime: 0xC4EB71
+    case .mint: 0x71E6BD
+    }
+  }
+}
+
+// The same 100-unit drawing space is used by list cells and the large live preview.
+struct OrbGeometry {
+  let mood: OrbMood
+  let t: Double
+  let energy: Double
+  let speaking: Bool
+  var beat: Double { speaking ? 0.5 + 0.5 * sin(t * 10 + sin(t * 4)) : 0 }
+  var lift: Double { energy * sin(t * 2.1) }
+  func edge(_ index: Int) -> CGPoint {
+    let a = Double(index) * .pi / 48
+    let base: Double
+    switch mood {
+    case .calm: base = 45
+    case .happy: base = 42 + 3.4 * sin(3 * a)
+    case .curious: base = 42 + 3.7 * cos(3 * a + 0.65)
+    case .focused: base = 43 - 3.2 * cos(4 * a)
+    case .sleepy: base = 41 + 4.5 * cos(2 * a)
+    case .playful: base = 40 + 4 * cos(5 * a + 0.55 + 0.4 * lift)
+    }
+    let wave = sin(3 * a + 1.4 * t) + 0.65 * cos(4 * a - 1.9 * t)
+    let r = base + energy * wave + beat * 1.25 * sin(5 * a + t)
+    let squeeze = lift * 0.018 + 0.043 * beat
+    // Ease the outermost four units into the margin during a strong speech pulse.
+    func inset(_ d: Double) -> Double {
+      if abs(d) <= 45 { return 50 + d }
+      let extent = 45 + 4 * tanh((abs(d) - 45) / 4)
+      return 50 + (d < 0 ? -extent : extent)
+    }
+    return CGPoint(
+      x: inset(cos(a) * r * (1 - squeeze)), y: inset(sin(a) * r * (1 + squeeze) - lift))
+  }
+  // A rounded stroke per eye can fold into an arc, a wink or a blink.
+  func eye(_ side: Double) -> [CGPoint] {
+    let cycle = t.truncatingRemainder(dividingBy: 4.9)
+    let blink = energy == 0 ? 0 : max(0, 1 - abs(cycle - 3.75) / 0.105)
+    var h = 13.0
+    var w = 0.0
+    var arc = 0.0
+    var slope = 0.0
+    var dy = 0.0
+    switch mood {
+    case .calm: break
+    case .happy:
+      h = 0
+      w = 14
+      arc = -14
+      dy = 3
+    case .curious:
+      h = side > 0 ? 18 : 8
+      dy = -3 * side
+    case .focused:
+      h = 0
+      w = 12
+      slope = -6 * side
+    case .sleepy:
+      h = 0
+      w = 12
+      arc = 7
+      dy = 2
+    case .playful:
+      if side > 0 {
+        h = 0
+        w = 13
+        arc = -11
+        dy = 2
+      }
+    }
+    let x = 50 + side * 13 + energy * 2.5 * tanh(2 * sin(t * 0.93))
+    let y = 50 + dy - lift * 1.6 - beat * 2
+    let spread = w + blink * (10 - w)
+    let rise = (h + slope) * (1 - blink)
+    return [
+      CGPoint(x: x - spread / 2, y: y - rise / 2), CGPoint(x: x, y: y + arc * (1 - blink)),
+      CGPoint(x: x + spread / 2, y: y + rise / 2),
+    ]
+  }
+  var width: Double { mood == .calm || mood == .curious ? 9 : 7.2 }
+}
+
+struct Portrait: Codable, Equatable {
+  var mood: OrbMood?
+  var tint: OrbTint?
+  var orbMood: OrbMood {
+    mood ?? (expression == "Joy" ? .happy : expression == "Focused" ? .focused : .calm)
+  }
+  var orbTint: OrbTint { tint ?? .silver }
+  var photo: Data?
+  var hair = "Waves"
+  var expression = "Soft"
+  var glasses = false
+  var freckles = true
+  var shade = 0.87
+  var zoom = 1.0
+  var x = 0.0
+  var y = 0.0
+}
+
+struct AgentStyle: Codable, Equatable {
+  var portrait: Portrait?
+  var motion = "Natural"
+  var model = ""
+  var greeting = ""
+  var memory = ""
+  var examples = ""
+  var temperature: Double?
+  var context: Int?
+  var maxTokens: Int?
+  var toolIDs: [UUID] = []
+}
+
+extension Agent {
+  var systemPrompt: String {
+    [instructions, style?.memory ?? "", style?.examples ?? ""].filter { !$0.isEmpty }.joined(
+      separator: "\n\n")
+  }
+  func overrides(_ service: Connection) -> Connection {
+    guard let style else { return service }
+    var result = service
+    if !style.model.isEmpty && providerID == service.id { result.model = style.model }
+    result.temperature = style.temperature ?? service.temperature
+    result.contextMessages = style.context ?? service.contextMessages
+    result.outputLimit = style.maxTokens ?? service.outputLimit
+    return result
+  }
+}

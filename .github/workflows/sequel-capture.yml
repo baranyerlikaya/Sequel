@@ -1,0 +1,29 @@
+name: Native iOS screenshots
+on:
+  push:
+    tags: ["ios-capture-*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Xcode and simulator runtimes
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Capture iPhone and iPad
+        run: bash NativeTests/capture.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sequel-iOS
+          path: Captures/*.png
+          if-no-files-found: error
