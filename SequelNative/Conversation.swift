@@ -31,29 +31,29 @@ struct Conversation: View {
   private var motion: Animation? { reduced ? nil : .snappy(duration: 0.26) }
 
   var body: some View {
-    Group {
-      if empty {
-        VStack(spacing: 0) {
-          Spacer(minLength: 0)
-          if !typing.wrappedValue {
-            welcome.transition(reduced ? .opacity : .arrival())
+    VStack(spacing: 0) {
+      Group {
+        if empty {
+          VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if !typing.wrappedValue {
+              welcome.transition(reduced ? .opacity : .arrival())
+            }
+            Spacer(minLength: 0)
           }
-          Spacer(minLength: 0)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .transition(.opacity)
+        } else {
+          timeline.id(store.current.id)
+            .transition(reduced ? .identity : .opacity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .transition(.opacity)
-      } else {
-        timeline.id(store.current.id)
-          .transition(reduced ? .identity : .opacity)
       }
-    }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      VStack(spacing: 0) {
-        composer
-          .frame(maxWidth: 728)
-          .padding(.horizontal, 14)
-          .padding(.bottom, 8)
-      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .clipped()
+      composer
+        .frame(maxWidth: 728)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 8)
     }
     .background { Color.black.ignoresSafeArea() }
     .animation(motion, value: typing.wrappedValue)
@@ -314,76 +314,75 @@ struct Conversation: View {
   }
 
   private var composer: some View {
-    GlassEffectContainer(spacing: 7) {
-      HStack(alignment: .bottom, spacing: 9) {
-        Button {
-          speech.stop()
-          typing.wrappedValue = false
-          panel = .attachments
-        } label: {
-          Label("Add", systemImage: "plus").font(.title3).labelStyle(.iconOnly)
-            .frame(width: 50, height: 50).contentShape(Rectangle())
-        }.glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 2)
-        VStack(alignment: .leading, spacing: 0) {
-          if let data = store.photo, let image = UIImage(data: data) {
-            Button {
-              store.photo = nil
-            } label: {
-              Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
-                .clipShape(.rect(cornerRadius: 12))
-                .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill") }
-            }.transition(reduced ? .identity : .arrival(user: true)).accessibilityLabel(
-              "Remove photo"
-            ).padding(.top, 12).padding(.leading, 14)
-          }
-          HStack(alignment: .bottom, spacing: 4) {
-            let hint =
-              speech.listening
-              ? "Listening…"
-              : store.current.members == nil ? "Ask anything" : "#" + store.current.title
-            ComposerInput(
-              text: $store.draft, focus: typing, placeholder: hint, enabled: !speech.listening
-            ) {
-              if store.canSend && !store.busy && !speech.listening { performAction() }
-            }
-            .overlay(alignment: .topLeading) {
-              if store.draft.isEmpty {
-                Text(hint).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false)
-                  .accessibilityHidden(true)
-              }
-            }
-            .padding(.leading, 17).padding(.vertical, 15)
-            if !store.busy && !speech.listening && !store.draft.isEmpty
-              && (width == .regular || store.current.members == nil)
-            {
-              Button {
-                typing.wrappedValue = false
-                panel = .draft
-              } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right").font(
-                  .subheadline.weight(.medium)
-                ).frame(width: 44, height: 52).contentShape(Rectangle())
-              }.accessibilityLabel("Expand draft").transition(
-                reduced ? .identity : .scale(scale: 0.8).combined(with: .opacity))
-            }
-            Button(action: performAction) {
-              Image(systemName: actionIcon).font(.body.bold())
-                .foregroundStyle(.black)
-                .frame(width: 36, height: 36).background(.white, in: .circle)
-                .frame(width: 52, height: 52).contentShape(Rectangle())
-                .contentTransition(reduced ? .identity : .symbolEffect(.replace))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(actionTitle))
-            .keyboardShortcut(
-              store.canSend && !store.busy && !speech.listening
-                ? KeyboardShortcut(.return, modifiers: .command) : nil
-            )
-            .disabled(store.current.members != nil && store.team.isEmpty)
-          }
-        }.frame(minHeight: 54)
-          .glassEffect(.regular, in: .rect(cornerRadius: 27))
+    HStack(alignment: .bottom, spacing: 9) {
+      Button {
+        speech.stop()
+        typing.wrappedValue = false
+        panel = .attachments
+      } label: {
+        Label("Add", systemImage: "plus").font(.title3).labelStyle(.iconOnly)
+          .frame(width: 50, height: 50).contentShape(Rectangle())
       }
+      .accessibilityIdentifier("chat.attachments")
+      .background {
+        Circle().fill(.clear).glassEffect(.regular, in: .circle).allowsHitTesting(false)
+      }
+      .padding(.bottom, 2)
+      VStack(alignment: .leading, spacing: 0) {
+        if let data = store.photo, let image = UIImage(data: data) {
+          Button {
+            store.photo = nil
+          } label: {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
+              .clipShape(.rect(cornerRadius: 12))
+              .overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill") }
+          }.transition(reduced ? .identity : .arrival(user: true)).accessibilityLabel(
+            "Remove photo"
+          ).padding(.top, 12).padding(.leading, 14)
+        }
+        HStack(alignment: .bottom, spacing: 4) {
+          let hint =
+            speech.listening
+            ? "Listening…"
+            : store.current.members == nil ? "Ask anything" : "#" + store.current.title
+          ComposerInput(
+            text: $store.draft, focus: typing, placeholder: hint, enabled: !speech.listening
+          ) {
+            if store.canSend && !store.busy && !speech.listening { performAction() }
+          }
+          if !store.busy && !speech.listening && !store.draft.isEmpty
+            && (width == .regular || store.current.members == nil)
+          {
+            Button {
+              typing.wrappedValue = false
+              panel = .draft
+            } label: {
+              Image(systemName: "arrow.up.left.and.arrow.down.right").font(
+                .subheadline.weight(.medium)
+              ).frame(width: 44, height: 52).contentShape(Rectangle())
+            }.accessibilityLabel("Expand draft").transition(
+              reduced ? .identity : .scale(scale: 0.8).combined(with: .opacity))
+          }
+          Button(action: performAction) {
+            Image(systemName: actionIcon).font(.body.bold())
+              .foregroundStyle(.black)
+              .frame(width: 36, height: 36).background(.white, in: .circle)
+              .frame(width: 52, height: 52).contentShape(Rectangle())
+              .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+          }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("chat.action")
+          .accessibilityLabel(Text(actionTitle))
+          .keyboardShortcut(
+            store.canSend && !store.busy && !speech.listening
+              ? KeyboardShortcut(.return, modifiers: .command) : nil
+          )
+          .disabled(store.current.members != nil && store.team.isEmpty)
+        }
+      }.frame(minHeight: 54)
+        .background {
+          Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 27)).allowsHitTesting(false)
+        }
     }
     .foregroundStyle(.white)
     .buttonStyle(.plain)

@@ -49,7 +49,7 @@ workflows:
         script: |
           set -euo pipefail
           xcode-project build-ipa --project Sequel.xcodeproj --scheme Sequel \
-            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((12 + PROJECT_BUILD_NUMBER))"
+            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((13 + PROJECT_BUILD_NUMBER))"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log

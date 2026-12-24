@@ -1,0 +1,24 @@
+# Maestro smoke check for a clean iOS 26 simulator without Apple Intelligence.
+# No accounts or network calls. The Send path should open agent setup.
+appId: app.sequel.nativechat
+---
+- launchApp
+- assertVisible: "Manage agents"
+- tapOn:
+    id: "chat.composer"
+- inputText: "Sequel keyboard check"
+- assertVisible: "Sequel keyboard check"
+- tapOn:
+    id: "chat.attachments"
+- assertVisible: "Add to chat"
+- assertVisible: "PDF or text file"
+- swipe:
+    start: 50%, 55%
+    end: 50%, 98%
+    duration: 300
+- assertNotVisible: "Add to chat"
+- assertVisible: "Sequel keyboard check"
+- tapOn:
+    id: "chat.composer"
+- pressKey: Enter
+- assertVisible: "No agents yet"

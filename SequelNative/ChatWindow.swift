@@ -27,6 +27,15 @@ struct ChatWindow: View {
   @State private var panel: Panel?
   @State private var page: Panel?
   @State private var selected: CollectionItem?
+  // Sheet presentation observes the stored selection directly. Route detail pages
+  // at the point of selection so they never become transient sheet items.
+  private var destination: Binding<Panel?> {
+    Binding(
+      get: { panel },
+      set: { next in
+        if let next, next.fullPage { navigate(next) } else { panel = next }
+      })
+  }
   private func navigate(_ next: Panel) {
     typing = false
     panel = nil
@@ -119,7 +128,6 @@ struct ChatWindow: View {
         .transition(reduced ? .identity : .opacity.combined(with: .scale(scale: 0.985)))
         .animation(reduced ? nil : .snappy(duration: 0.27), value: page)
     }
-    .onChange(of: panel) { _, next in if let next, next.fullPage { navigate(next) } }
     .navigationSplitViewStyle(.balanced)
     .animation(reduced ? nil : .smooth(duration: 0.24), value: page)
     .onChange(of: store.current.id) { _, _ in showConversation() }
@@ -189,15 +197,13 @@ struct ChatWindow: View {
   private var pages: some View {
     navigation
       .sequelSheet(item: $classify) { ClassifyChat(store: store, chat: $0) }
-      .sequelSheet(
-        item: Binding(get: { panel?.fullPage == true ? nil : panel }, set: { panel = $0 })
-      ) { item in
+      .sequelSheet(item: $panel) { item in
         switch item {
         case .channel, .participants:
           ChannelSheet(store: store, creating: item == .channel).halfPage()
         case .settings: SettingsView(store: store, navigate: navigate).halfPage()
         case .models: DefaultAgents(store: store, manage: { navigate(.agents) }).halfPage()
-        case .attachments: Attachments(store: store, panel: $panel).halfPage()
+        case .attachments: Attachments(store: store, panel: destination).halfPage()
         default: EmptyView()
         }
       }
@@ -266,7 +272,7 @@ struct ChatWindow: View {
 
   private var history: some View {
     History(
-      store: store, panel: $panel, selected: $selected, page: page, newChat: newChat,
+      store: store, panel: destination, selected: $selected, page: page, newChat: newChat,
       newChannel: { panel = .channel },
       showGraph: { navigate(.graph) },
       select: { chat in
@@ -309,7 +315,7 @@ struct ChatWindow: View {
   }
 
   private var conversation: some View {
-    Conversation(store: store, panel: $panel, typing: $typing)
+    Conversation(store: store, panel: destination, typing: $typing)
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .principal) {
