@@ -38,7 +38,7 @@ GitHub Models and Hugging Face use a public client ID registered for device flow
 
 ## Sequel 2.4
 
-The app icon and empty conversation use the same violet glass S. System glass is used for controls and the composer.
+The app icon and empty conversation use the same violet and lavender waves on white. System glass is used for controls and the composer.
 
 ## Features from Sequel 2.1
 

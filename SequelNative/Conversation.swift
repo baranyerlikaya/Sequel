@@ -123,6 +123,7 @@ struct Conversation: View {
         } else {
           if !store.temporary {
             Image("WelcomeMark").resizable().scaledToFit().frame(width: 68, height: 68)
+              .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
               .accessibilityHidden(true)
           }
           Text(store.temporary ? "Temporary chat" : "What can I help with?")
