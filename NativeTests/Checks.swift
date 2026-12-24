@@ -51,6 +51,48 @@ struct Checks {
     precondition(tokens == ["", "Hello", nil])
     #if os(Linux)
       let store = Workspace(archive: archive)
+      let other = Chat(
+        title: "Travel", messages: [Message(text: "Istanbul ferry schedule", fromUser: true)])
+      store.save(other)
+      store.draft = "Which ferry?"
+      var prompt = Chat()
+      prompt.append(Message(text: "Which ferry?", fromUser: true))
+      store.open(prompt)
+      precondition(!store.contextualRequest(for: nil).transcript.contains("Istanbul"))
+      store.setHistoryAccess(true)
+      precondition(store.contextualRequest(for: nil).transcript.contains("Istanbul"))
+      precondition(!store.current.transcript.contains("Istanbul"))
+      store.setHistoryAccess(false)
+      precondition(!store.contextualRequest(for: nil).transcript.contains("Istanbul"))
+      store.open(temporary: true)
+      store.setHistoryAccess(true)
+      precondition(!store.historyAllowed)
+      store.open()
+      store.delete(other)
+      var left = ChatSnapshot()
+      left.capture([other], author: "left")
+      var right = left
+      var a = other
+      var b = other
+      a.append(Message(text: "A", fromUser: true))
+      b.append(Message(text: "B", fromUser: true))
+      left.capture([a], author: "left")
+      right.capture([b], author: "right")
+      let before = right
+      right.merge(left)
+      left.merge(before)
+      precondition(left == right && left.items.count == 2)
+      left.merge(before)
+      precondition(left == right)
+      left.capture([], author: "left")
+      right.merge(left)
+      precondition(right.items.values.allSatisfy { $0.value == nil })
+      let issue = ProviderIssue.server(
+        401, Data(#"{"error":{"code":"invalid_api_key","message":"secret abc123"}}"#.utf8),
+        "Generation")
+      precondition(
+        issue.localizedDescription.contains("401") && !issue.localizedDescription.contains("abc123")
+      )
       store.draft = "Question"
       store.send()
       while store.busy { await Task.yield() }

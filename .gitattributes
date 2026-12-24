@@ -1,0 +1,2 @@
+SequelNative/Assets.xcassets/*/bundle.txt -diff -text
+SequelNative/Assets.xcassets/RenderNotices.dataset/notices.txt -diff -text

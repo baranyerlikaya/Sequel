@@ -14,6 +14,24 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.8
+
+Use the toolbar to start a temporary chat. On a hardware keyboard, Return sends and Shift+Return adds a line. The software keyboard keeps multiline editing. Agents and other workspaces open full screen.
+
+**More → Use other chats** requests permission for the current chat on this device. Future requests can include up to three keyword-matched excerpts of 560 characters each plus titles. The selected model, agents and backup providers may receive them. Temporary sessions are excluded. **Revoke chat access** stops future lookups. It cannot retract previous requests.
+
+**Settings → Diagnostics** tests a provider with a short request that may incur charges. The latest 20 recorded reports use structured categories and omit raw response bodies, keys and prompts.
+
+### Pair two devices
+
+In **Settings → Device sync**, enter the same existing private HTTPS WebDAV folder on both devices, with credentials allowing GET and PUT. Use an app password. Exchange and verify the public keys in person and confirm on both devices. A prior project transfer does not grant sync permission.
+
+Sequel stores credentials in Keychain and sends authenticated HPKE-encrypted snapshots. While open and unlocked it checks approximately every four seconds and defers merging during a reply. Saved personal chats, photos and deletions sync. Conflicting edits can produce a separate copy. Folder and project assignments, channels, temporary chats, grants and provider accounts stay local. The encoded snapshot limit is 32 MiB. Disconnect on both devices to stop transfers. Disconnecting leaves existing server and chat copies in place.
+
+### Local chat renderer
+
+The native app ships prebuilt datasets for Markdown, KaTeX MathML, syntax highlighting, Mermaid and license notices. Remote images require a tap. To rebuild, run `npm ci` and `node build.cjs` inside `NativeTests/Renderer`. For browser regression checks, make Playwright available to Node and run `CHROMIUM=/path/to/chromium node check.cjs`.
+
 ## Sequel 2.7
 
 In the agent editor, tap **Model** or **Add backup**. The model list opens inside the editor. Tap a model to check it, then **Done** to apply it to the draft. Back cancels the selection. Save the agent to keep the draft. Invalid or duplicate choices leave the picker open.

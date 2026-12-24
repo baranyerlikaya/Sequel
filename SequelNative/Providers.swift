@@ -393,3 +393,83 @@ struct ProviderLibrary: Codable {
   var selected: UUID?
   var active: Connection? { services.first { $0.id == selected } }
 }
+
+// Never persist request bodies, credentials, URLs or arbitrary provider text.
+struct ProviderIssue: LocalizedError {
+  let status: Int
+  let code: String
+  let stage: String
+  let hint: String
+  var errorDescription: String? {
+    let http = status > 0 ? "HTTP \(status) · " : ""
+    return "\(stage) · \(http)\(code)\n\(hint)"
+  }
+  static func server(_ status: Int, _ data: Data, _ stage: String) -> Self {
+    let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    let payload = (root?["response"] as? [String: Any]) ?? root
+    let error = (payload?["error"] as? [String: Any]) ?? payload
+    let diagnostic = ["code", "type", "message", "status"].compactMap { error?[$0] as? String }
+      .joined(separator: " ").lowercased()
+    let known = [
+      "invalid_api_key", "insufficient_quota", "model_not_found", "context_length_exceeded",
+      "rate_limit_exceeded", "invalid_request_error", "authentication_error", "permission_denied",
+      "resource_exhausted", "overloaded_error", "invalid_grant", "unsupported_parameter",
+      "invalid model", "model not found", "invalid api key", "too many requests", "quota exceeded",
+    ]
+    let code = known.first { diagnostic.contains($0) } ?? "Provider error"
+    let hint: String
+    switch (status, code) {
+    case (_, "context_length_exceeded"): hint = "Reduce conversation length or start a new chat."
+    case (_, "insufficient_quota"), (_, "quota exceeded"):
+      hint = "Check the provider’s billing and quota."
+    case (_, "model_not_found"), (_, "invalid model"), (_, "model not found"):
+      hint = "Refresh models and choose an available model ID."
+    case (401, _), (_, "authentication_error"), (_, "invalid_api_key"), (_, "invalid api key"),
+      (_, "invalid_grant"):
+      hint = "Renew sign-in or replace the API key."
+    case (403, _): hint = "Check model permissions and account access."
+    case (404, _): hint = "Check the base URL, API version and model ID."
+    case (429, _), (_, "rate_limit_exceeded"): hint = "Wait for the provider’s rate limit to reset."
+    case (500...599, _): hint = "Provider temporarily unavailable. Retry or switch providers."
+    default: hint = "Check API type, model and supported request options."
+    }
+    return Self(status: status, code: code, stage: stage, hint: hint)
+  }
+  static func describe(_ error: Error) -> String {
+    switch error {
+    case let issue as ProviderIssue: return issue.localizedDescription
+    case ChatFailure.response(let n):
+      return server(n, Data(), "Authorization or request").localizedDescription
+    case let e as URLError:
+      let reason: String
+      switch e.code {
+      case .timedOut: reason = "Timeout. Check latency or retry."
+      case .cannotFindHost, .dnsLookupFailed:
+        reason = "DNS lookup failed. Verify the provider hostname."
+      case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+        .serverCertificateHasUnknownRoot:
+        reason = "TLS verification failed. Check the server certificate and device clock."
+      case .notConnectedToInternet: reason = "Offline. Check Wi-Fi or cellular access."
+      default: reason = "Transport failed. Check the connection and endpoint."
+      }
+      return "Network \(e.errorCode) · \(reason)"
+    case ChatFailure.empty:
+      return "Response · No text received. Verify model and streaming support."
+    case ChatFailure.key: return "Credentials · Could not access Keychain."
+    case Connection.Failure.stream: return "Stream · Invalid response. Check the provider API type."
+    case Connection.Failure.invalid: return "Endpoint · Check the HTTPS URL and model ID."
+    default:
+      return "Request failed · \(String(describing:type(of:error))) (\((error as NSError).code))"
+    }
+  }
+}
+struct DiagnosticEntry: Identifiable, Codable {
+  var id = UUID()
+  var time = Date()
+  let provider: UUID
+  let api: String
+  let message: String
+  var report: String {
+    "\(time.ISO8601Format()) · \(api) · \(provider.uuidString.prefix(8))\n\(message)"
+  }
+}

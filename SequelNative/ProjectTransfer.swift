@@ -2,7 +2,7 @@ import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum ProjectBox {
+enum ProjectBox {
   typealias PrivateKey = Curve25519.KeyAgreement.PrivateKey
   typealias PublicKey = Curve25519.KeyAgreement.PublicKey
   struct Snapshot: Codable {

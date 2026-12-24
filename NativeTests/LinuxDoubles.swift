@@ -17,7 +17,7 @@
     static func save(_ key: String, for account: String) throws { keys[account] = key }
   }
   enum ChatFailure: Error {
-    case photo, connection, unavailable, empty
+    case photo, connection, unavailable, empty, key
     case response(Int)
   }
   enum Reply {

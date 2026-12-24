@@ -182,6 +182,8 @@ struct UsageEntry: Identifiable, Codable {
 
 struct Library: Codable {
   var collections: [CollectionItem] = []
+  var historyGrants: Set<UUID>?
+  var diagnostics: [DiagnosticEntry]?
   var tasks: [Schedule] = []
   var servers: [MCPServer] = []
   var cards: [Card] = [.activity, .conversations, .schedule, .projects, .agents, .graph]

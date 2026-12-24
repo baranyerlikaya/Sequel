@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+:root{color-scheme:light dark}body{margin:0;color:#201f22;background:transparent;font-family:-apple-system,system-ui;overflow-wrap:anywhere}
+main{display:flow-root}main>:first-child{margin-top:0}main>:last-child{margin-bottom:0}
+h1,h2,h3,h4{line-height:1.25;margin:1em 0 .4em}h1{font-size:1.45em}h2{font-size:1.28em}h3{font-size:1.13em}
+p{margin:.65em 0}ul,ol{padding-left:1.45em}li{margin:.22em 0}blockquote{margin:.65em 0;padding-left:.9em;border-left:3px solid #8889}
+pre,.scroll,eqn,.formula,math[display=block]{display:block;overflow-x:auto;max-width:100%}
+math[display=block]{padding:8px 0}img{max-width:100%}table{border-collapse:collapse;min-width:100%;font-size:.94em}
+td,th{border:1px solid #8886;text-align:left;padding:7px 11px;min-width:5em;overflow-wrap:normal}th,pre,code{background:#8882}
+code{font:.88em ui-monospace,monospace;padding:2px 4px;border-radius:4px}pre{padding:12px;border-radius:14px;line-height:1.4}
+pre code{padding:0;background:none}a,.hljs-title{color:#365db6}.hljs-string{color:#127359}.hljs-keyword,.hljs-number{color:#994092}.hljs-comment{opacity:.7}
+@media(prefers-color-scheme:dark){body{color:#f5f5f7}a,.hljs-title{color:#91baff}.hljs-string{color:#8be5bd}.hljs-keyword,.hljs-number{color:#d9adff}}
+</style><main></main>

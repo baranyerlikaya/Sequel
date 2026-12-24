@@ -123,7 +123,8 @@ struct Conversation: View {
         } else {
           if !store.temporary {
             Image("WelcomeMark").resizable().scaledToFit().frame(width: 68, height: 68)
-              .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+              .scaleEffect(1.72, anchor: UnitPoint(x: 0.49, y: 0.48))
+              .mask { SymbolMask().fill(style: FillStyle(eoFill: true)) }
               .accessibilityHidden(true)
           }
           Text(store.temporary ? "Temporary chat" : "What can I help with?")
@@ -226,8 +227,13 @@ struct Conversation: View {
         } else if store.busy && item.id == store.responseID && item.text.isEmpty {
           ThinkingIndicator(reduced: reduced).transition(.opacity)
         } else {
-          answer(item.text)
-            .transition(reduced ? .identity : .arrival())
+          if RichAnswer.needsLayout(item.text) {
+            RichAnswer(
+              text: item.text, streaming: store.busy && item.id == store.responseID,
+              size: size * fontScale, spacing: spacing)
+          } else {
+            answer(item.text)
+          }
         }
       }
       .animation(reduced ? nil : .smooth(duration: 0.19), value: item.text.isEmpty)
@@ -311,15 +317,22 @@ struct Conversation: View {
             ).padding(.top, 12).padding(.leading, 14)
           }
           HStack(alignment: .bottom, spacing: 4) {
-            TextField(
+            let hint =
               speech.listening
-                ? String(localized: "Listening…")
-                : store.current.members == nil
-                  ? String(localized: "Ask anything") : "#" + store.current.title,
-              text: $store.draft, axis: .vertical
-            )
-            .lineLimit(1...6).focused(typing).padding(.leading, 17).padding(.vertical, 15)
-            .disabled(speech.listening)
+              ? "Listening…"
+              : store.current.members == nil ? "Ask anything" : "#" + store.current.title
+            ComposerInput(
+              text: $store.draft, focus: typing, placeholder: hint, enabled: !speech.listening
+            ) {
+              if store.canSend && !store.busy && !speech.listening { performAction() }
+            }
+            .overlay(alignment: .topLeading) {
+              if store.draft.isEmpty {
+                Text(hint).lineLimit(1).foregroundStyle(.secondary).allowsHitTesting(false)
+                  .accessibilityHidden(true)
+              }
+            }
+            .padding(.leading, 17).padding(.vertical, 15)
             if store.current.members != nil && !store.team.isEmpty && !store.busy
               && !speech.listening
             {
@@ -409,6 +422,7 @@ struct Conversation: View {
       }
     } else {
       snapshot = store.draft
+      if let last = snapshot.last, !last.isWhitespace { snapshot += " " }
       speech.start { text in
         store.draft = snapshot + text
       } failure: {

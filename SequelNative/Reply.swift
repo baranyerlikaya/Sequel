@@ -83,7 +83,7 @@ enum Reply {
       let (data, response) = try await session.data(for: request)
       guard let http = response as? HTTPURLResponse else { throw ChatFailure.connection }
       guard (200..<300).contains(http.statusCode) else {
-        throw ChatFailure.response(http.statusCode)
+        throw ProviderIssue.server(http.statusCode, data, "Model discovery")
       }
       ids.formUnion(try service.modelList(data))
       guard let next = try service.nextPage(data) else { break }
@@ -111,7 +111,9 @@ enum Reply {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else { throw ChatFailure.connection }
       guard (200..<300).contains(http.statusCode) else {
-        throw ChatFailure.response(http.statusCode)
+        var body = Data()
+        for try await byte in bytes.prefix(16384) { body.append(byte) }
+        throw ProviderIssue.server(http.statusCode, body, "Generation")
       }
       var metrics = TokenReport()
       metrics.remaining =
@@ -124,7 +126,13 @@ enum Reply {
           await report(metrics)
         }
         try Task.checkCancellation()
-        guard let token = try Connection.token(line, api: service.api) else { break }
+        let token: String
+        do {
+          guard let next = try Connection.token(line, api: service.api) else { break }
+          token = next
+        } catch {
+          throw ProviderIssue.server(0, Data(line.dropFirst(5).utf8), "Stream")
+        }
         if !token.isEmpty {
           answer += token
           await update(answer)

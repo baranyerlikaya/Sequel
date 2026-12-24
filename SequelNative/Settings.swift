@@ -18,7 +18,17 @@ struct SettingsView: View {
     NavigationStack {
       Form {
         Section("Intelligence") {
-          NavigationLink {
+          SettingsPageLink {
+            DiagnosticsPage(store: store)
+          } label: {
+            Label("Connection diagnostics", systemImage: "stethoscope")
+          }
+          SettingsPageLink {
+            SyncSettings()
+          } label: {
+            Label("Device sync", systemImage: "arrow.triangle.2.circlepath")
+          }
+          SettingsPageLink {
             ProvidersView(store: store)
           } label: {
             LabeledContent {
@@ -27,12 +37,12 @@ struct SettingsView: View {
               Label("Providers", systemImage: "server.rack")
             }
           }
-          NavigationLink {
+          SettingsPageLink {
             Accounts(store: store)
           } label: {
             Label("Subscriptions", systemImage: "person.crop.circle")
           }
-          NavigationLink {
+          SettingsPageLink {
             UsagePage(store: store)
           } label: {
             Label("Usage and limits", systemImage: "chart.bar")
@@ -47,12 +57,12 @@ struct SettingsView: View {
             value: SystemLanguageModel.default.isAvailable ? "Ready" : "Unavailable")
         }
         Section("Automation") {
-          NavigationLink {
+          SettingsPageLink {
             SchedulePage(store: store)
           } label: {
             Label("Scheduled jobs", systemImage: "calendar")
           }
-          NavigationLink {
+          SettingsPageLink {
             MCPPage(store: store)
           } label: {
             Label("MCP servers", systemImage: "wrench.and.screwdriver")
@@ -115,6 +125,30 @@ struct SettingsView: View {
         }
       }
     }
+  }
+}
+
+private struct SettingsPageLink<Content: View, Title: View>: View {
+  @ViewBuilder var destination: () -> Content
+  @ViewBuilder var label: () -> Title
+  @State private var active = false
+  var body: some View {
+    Button {
+      active = true
+    } label: {
+      HStack {
+        label()
+        Spacer()
+        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .fullScreenCover(isPresented: $active) {
+        NavigationStack {
+          destination().toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Done") { active = false } }
+          }
+        }
+      }
   }
 }
 
@@ -398,5 +432,58 @@ struct ProviderEditor: View {
         offline = saved == nil
       }
     }
+  }
+}
+
+struct DiagnosticsPage: View {
+  let store: Workspace
+  @State private var testing: UUID?
+  @State private var result = ""
+  var body: some View {
+    List {
+      Section {
+        ForEach(store.providers.services) { service in
+          VStack(alignment: .leading, spacing: 6) {
+            Text(service.label).font(.headline)
+            Text(service.model).font(.caption).foregroundStyle(.secondary)
+            Button(testing == service.id ? "Testing…" : "Test connection") {
+              testing = service.id
+              result = ""
+              Task {
+                defer { testing = nil }
+                do {
+                  var probe = Chat()
+                  probe.append(Message(text: "Reply only OK.", fromUser: true))
+                  _ = try await store.measured(
+                    probe, using: service, agent: nil, purpose: "Connection test"
+                  ) { _ in }
+                  result = service.label + " · Model responded"
+                } catch { result = service.label + " · " + ProviderIssue.describe(error) }
+              }
+            }.disabled(testing != nil)
+          }
+        }
+        if !result.isEmpty { Text(result).textSelection(.enabled) }
+      } header: {
+        Text("Test a saved model")
+      } footer: {
+        Text("Sends one short test prompt without chat history. Provider charges may apply.")
+      }
+      Section("Recent failures") {
+        ForEach(store.library.diagnostics ?? []) { entry in
+          VStack(alignment: .leading, spacing: 6) {
+            Text(store.providers.services.first { $0.id == entry.provider }?.label ?? "Provider")
+              .bold()
+            Text(entry.report).font(.footnote).textSelection(.enabled)
+          }
+        }
+        if let entries = store.library.diagnostics, !entries.isEmpty {
+          Button("Copy sanitized report") {
+            UIPasteboard.general.string = entries.map(\.report).joined(separator: "\n\n")
+          }
+          Button("Clear history", role: .destructive) { store.update { $0.diagnostics = nil } }
+        }
+      }
+    }.navigationTitle("Diagnostics")
   }
 }

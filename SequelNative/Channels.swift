@@ -68,7 +68,7 @@ struct AgentLibrary: View {
           }
         }
       }
-      .sequelSheet(item: $editing) { agent in
+      .fullScreenCover(item: $editing) { agent in
         AgentEditor(store: store, agent: agent)
       }
     }
@@ -264,7 +264,7 @@ struct ChannelSheet: View {
               || store.busy)
         }
       }
-      .sequelSheet(isPresented: $adding) {
+      .fullScreenCover(isPresented: $adding) {
         AgentEditor(store: store, agent: Agent()) { agent in selected.append(agent.id) }
       }
     }

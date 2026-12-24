@@ -212,3 +212,76 @@ struct Archive {
     }
   }
 }
+
+// One revision vector per conversation. Missing content is a deletion, never an empty draft.
+struct Replica: Codable, Equatable {
+  var version: [String: Int]
+  var revision = UUID()
+  var value: Chat?
+
+  mutating func edit(_ chat: Chat?, author: String) {
+    value = chat
+    revision = UUID()
+    version[author, default: 0] += 1
+  }
+
+  func dominates(_ other: Replica) -> Bool {
+    other.version.allSatisfy { version[$0.key, default: 0] >= $0.value }
+  }
+}
+
+struct ChatSnapshot: Codable, Equatable {
+  var items: [UUID: Replica] = [:]
+
+  mutating func capture(_ chats: [Chat], author: String) {
+    var missing = Set(items.keys)
+    for var chat in chats where chat.members == nil && !chat.messages.isEmpty {
+      // Membership identifiers are meaningful only in the device's own library.
+      chat.folderID = nil
+      chat.projectID = nil
+      missing.remove(chat.id)
+      if var old = items[chat.id] {
+        if old.value != chat {
+          old.edit(chat, author: author)
+          items[chat.id] = old
+        }
+      } else {
+        items[chat.id] = Replica(version: [author: 1], value: chat)
+      }
+    }
+    for id in missing where items[id]?.value != nil { items[id]?.edit(nil, author: author) }
+  }
+
+  mutating func merge(_ incoming: ChatSnapshot) {
+    for (id, remote) in incoming.items {
+      guard let local = items[id] else {
+        items[id] = remote
+        continue
+      }
+      if local.dominates(remote) { continue }
+      if remote.dominates(local) {
+        items[id] = remote
+        continue
+      }
+      // Concurrent edits converge deterministically. Keep a second copy for divergent text.
+      let pair = [local, remote].sorted { $0.revision.uuidString < $1.revision.uuidString }
+      var winner = pair[1]
+      var other = pair[0]
+      if winner.value == nil { swap(&winner, &other) }
+      if let a = winner.value, let b = other.value {
+        if b.messages.starts(with: a.messages) && b.messages.count > a.messages.count {
+          swap(&winner, &other)
+        } else if !a.messages.starts(with: b.messages) && !b.messages.starts(with: a.messages),
+          items[other.revision] == nil
+        {
+          var copy = b
+          copy.id = other.revision
+          copy.title += " (conflict)"
+          items[copy.id] = Replica(version: other.version, revision: copy.id, value: copy)
+        }
+      }
+      winner.version.merge(other.version, uniquingKeysWith: max)
+      items[id] = winner
+    }
+  }
+}

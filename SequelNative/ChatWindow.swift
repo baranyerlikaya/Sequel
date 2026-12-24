@@ -4,6 +4,12 @@ enum Panel: String, Identifiable {
   case settings, models, attachments, channel, participants, agents, editor, usage,
     library, schedule, tools
   var id: String { rawValue }
+  var fullPage: Bool {
+    switch self {
+    case .agents, .editor, .library, .usage, .schedule, .tools: true
+    default: false
+    }
+  }
 }
 
 struct ChatWindow: View {
@@ -30,6 +36,14 @@ struct ChatWindow: View {
   private var reduced: Bool { systemMotion || calm }
   @FocusState private var typing: Bool
 
+  @State private var allowHistory = false
+  private func route(_ full: Bool) -> Binding<Panel?> {
+    Binding(
+      get: { panel?.fullPage == full ? panel : nil },
+      set: { value in
+        if value != nil || panel?.fullPage == full { panel = value }
+      })
+  }
   @State private var classify: Chat?
   @Environment(\.scenePhase) private var phase
   #if SWIFT_PACKAGE
@@ -62,6 +76,10 @@ struct ChatWindow: View {
             if value == .background { AppSession.refresh(store.library.tasks) }
           }
           .task(id: phase == .active && (!locked || unlocked)) {
+            guard phase == .active && (!locked || unlocked) else { return }
+            await DeviceSync.shared.run(store)
+          }
+          .task(id: phase == .active && (!locked || unlocked)) {
             while phase == .active && (!locked || unlocked) && !Task.isCancelled {
               await ScheduleRunner.shared.check(store)
               do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -87,8 +105,7 @@ struct ChatWindow: View {
     showConversation()
     if chat.id != store.current.id { store.open(chat) }
   }
-  @ViewBuilder private var main: some View {
-    @Bindable var state = store
+  private var navigation: some View {
     NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
       history.navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
     } detail: {
@@ -128,63 +145,84 @@ struct ChatWindow: View {
       }
     #endif
     .tint(.white)
-    .fullScreenCover(isPresented: $showingGraph) {
-      GraphView(store: store) { chat in
-        showConversation()
-        if store.current.id != chat.id { store.open(chat) }
-      }
-    }
-    .sequelSheet(item: $classify) { ClassifyChat(store: store, chat: $0) }
-    .sequelSheet(item: $panel) { item in
-      switch item {
-      case .library: Organizer(store: store, open: openFromLibrary)
-      case .usage:
-        NavigationStack { UsagePage(store: store).toolbar { Button("Done") { panel = nil } } }
-      case .schedule:
-        NavigationStack { SchedulePage(store: store).toolbar { Button("Done") { panel = nil } } }
-      case .tools:
-        NavigationStack {
-          MCPPage(store: store, close: { panel = nil }).toolbar { Button("Done") { panel = nil } }
+  }
+
+  private var pages: some View {
+    navigation
+      .fullScreenCover(isPresented: $showingGraph) {
+        GraphView(store: store) { chat in
+          showConversation()
+          if store.current.id != chat.id { store.open(chat) }
         }
-      case .editor: AgentEditor(store: store, agent: Agent())
-      case .agents: AgentLibrary(store: store)
-      case .channel, .participants:
-        ChannelSheet(store: store, creating: item == .channel)
-          .halfPage()
-      case .settings: SettingsView(store: store)
-      case .models: ModelPicker(store: store).halfPage()
-      case .attachments:
-        Attachments(store: store, panel: $panel)
-          .halfPage()
       }
-    }
-    .alert("New folder", isPresented: present($folderChat)) {
-      TextField("Folder name", text: $folderName)
-      Button("Cancel", role: .cancel) {}
-      Button("Move chat") {
-        if let id = folderChat { store.fileChat(id, inFolderNamed: folderName) }
-      }.disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-    .alert("Rename chat", isPresented: present($rename)) {
-      TextField("Title", text: $title)
-      Button("Cancel", role: .cancel) {}
-      Button("Save") {
-        if let id = rename?.id, var chat = store.chats.first(where: { $0.id == id }) {
-          chat.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-          store.save(chat)
+      .sequelSheet(item: $classify) { ClassifyChat(store: store, chat: $0) }
+      .fullScreenCover(item: route(true)) { item in
+        switch item {
+        case .library: Organizer(store: store, open: openFromLibrary)
+        case .usage:
+          NavigationStack { UsagePage(store: store).toolbar { Button("Done") { panel = nil } } }
+        case .schedule:
+          NavigationStack { SchedulePage(store: store).toolbar { Button("Done") { panel = nil } } }
+        case .tools:
+          NavigationStack {
+            MCPPage(store: store, close: { panel = nil }).toolbar { Button("Done") { panel = nil } }
+          }
+        case .editor: AgentEditor(store: store, agent: Agent())
+        case .agents: AgentLibrary(store: store)
+        default: EmptyView()
         }
-      }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-    .alert("Delete this chat?", isPresented: present($deletion)) {
-      Button("Cancel", role: .cancel) {}
-      Button("Delete", role: .destructive) { if let deletion { store.delete(deletion) } }
-    }
-    .alert("Sequel", isPresented: present($state.error)) {
-      Button("OK", role: .cancel) {}
-      Button("Settings") { panel = .settings }
-    } message: {
-      Text(store.error ?? "")
-    }
+      }
+      .sequelSheet(item: route(false)) { item in
+        switch item {
+        case .channel, .participants:
+          ChannelSheet(store: store, creating: item == .channel).halfPage()
+        case .settings: SettingsView(store: store).halfPage()
+        case .models: ModelPicker(store: store).halfPage()
+        case .attachments: Attachments(store: store, panel: $panel).halfPage()
+        default: EmptyView()
+        }
+      }
+  }
+
+  private var main: some View {
+    @Bindable var state = store
+    return
+      pages
+      .alert("Allow access to other chats?", isPresented: $allowHistory) {
+        Button("Cancel", role: .cancel) {}
+        Button("Allow for this chat") { store.setHistoryAccess(true) }
+      } message: {
+        Text(
+          "Future prompts may send matching excerpts from other saved chats to the selected model, including agents and backup providers. Temporary chats are excluded. Turn off access here at any time."
+        )
+      }
+      .alert("New folder", isPresented: present($folderChat)) {
+        TextField("Folder name", text: $folderName)
+        Button("Cancel", role: .cancel) {}
+        Button("Move chat") {
+          if let id = folderChat { store.fileChat(id, inFolderNamed: folderName) }
+        }.disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
+      .alert("Rename chat", isPresented: present($rename)) {
+        TextField("Title", text: $title)
+        Button("Cancel", role: .cancel) {}
+        Button("Save") {
+          if let id = rename?.id, var chat = store.chats.first(where: { $0.id == id }) {
+            chat.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            store.save(chat)
+          }
+        }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
+      .alert("Delete this chat?", isPresented: present($deletion)) {
+        Button("Cancel", role: .cancel) {}
+        Button("Delete", role: .destructive) { if let deletion { store.delete(deletion) } }
+      }
+      .alert("Sequel", isPresented: present($state.error)) {
+        Button("OK", role: .cancel) {}
+        Button("Settings") { panel = .settings }
+      } message: {
+        Text(store.error ?? "")
+      }
   }
 
   private func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
@@ -267,6 +305,10 @@ struct ChatWindow: View {
                 )
                 .font(.headline).lineLimit(1)
               }
+              if store.historyAllowed {
+                Image(systemName: "bubble.left.and.bubble.right").font(.caption).accessibilityLabel(
+                  "Chat access enabled")
+              }
               Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
             }.foregroundStyle(.primary).frame(minHeight: 44)
               .contentTransition(.opacity)
@@ -276,13 +318,25 @@ struct ChatWindow: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
           Button("New chat", systemImage: "square.and.pencil", action: newChat)
             .keyboardShortcut("n")
+          Button {
+            store.open(temporary: !store.temporary)
+          } label: {
+            Label(
+              store.temporary ? "Exit temporary chat" : "Temporary chat",
+              systemImage: store.temporary
+                ? "checkmark.circle.fill" : "bubble.left.and.text.bubble.right")
+          }.disabled(store.busy)
           Menu {
-            Button("New channel", systemImage: "number") { panel = .channel }
-            Button("Scheduled jobs", systemImage: "calendar") { panel = .schedule }
-            Button("Library", systemImage: "folder") { panel = .library }
-            Button("Agents", systemImage: "person.2") { panel = .agents }
-            Button("Graph", systemImage: "point.3.connected.trianglepath.dotted") {
-              showingGraph = true
+            if !store.temporary {
+              if store.historyAllowed {
+                Button("Revoke chat access", systemImage: "lock.fill") {
+                  store.setHistoryAccess(false)
+                }
+              } else {
+                Button("Use other chats…", systemImage: "bubble.left.and.bubble.right") {
+                  allowHistory = true
+                }
+              }
             }
             if store.current.members != nil {
               Button("Change model", systemImage: "cpu") { panel = .models }
@@ -290,12 +344,6 @@ struct ChatWindow: View {
             if (!store.current.messages.isEmpty || store.current.members != nil) && !store.temporary
             {
               Section(store.current.title) { chatActions(store.current) }
-            }
-            Button(
-              store.temporary ? "Exit temporary chat" : "Temporary chat",
-              systemImage: "bubble.left.and.bubble.right"
-            ) {
-              store.open(temporary: !store.temporary)
             }
             Button("Settings", systemImage: "gearshape") { panel = .settings }
             #if SWIFT_PACKAGE
@@ -461,7 +509,7 @@ struct History<Actions: View>: View {
     }
     .toolbarBackground(.hidden, for: .navigationBar)
     .sequelSheet(item: $editing) { CollectionEditor(store: store, item: $0) }
-    .sequelSheet(item: $selected) { item in
+    .fullScreenCover(item: $selected) { item in
       NavigationStack {
         CollectionContents(
           store: store, item: item,
