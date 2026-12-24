@@ -1,0 +1,55 @@
+workflows:
+  sequel-unsigned:
+    name: Sequel iOS - Unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build Sequel and its widget for iPhone and iPad
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project Sequel.xcodeproj -scheme Sequel \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPAs with and without widgets
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/build"
+          app="DerivedData/Build/Products/Release-iphoneos/Sequel.app"
+          test -x "$app/Sequel"
+          test -x "$app/PlugIns/SequelWidgets.appex/SequelWidgets"
+          mkdir -p Payload
+          ditto "$app" Payload/Sequel.app
+          zip -qry Sequel-Widgets-Unsigned.ipa Payload
+          rm -r Payload/Sequel.app/PlugIns/SequelWidgets.appex
+          zip -qry Sequel-Unsigned.ipa Payload
+          unzip -tq Sequel-Widgets-Unsigned.ipa
+          unzip -tq Sequel-Unsigned.ipa
+    artifacts:
+      - build/*-Unsigned.ipa
+
+  sequel-app-store:
+    name: Sequel iOS - App Store signed IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.sequel.nativechat
+    scripts:
+      - name: Apply signing profiles for the app and widget
+        script: |
+          set -euo pipefail
+          xcode-project use-profiles --project Sequel.xcodeproj
+      - name: Archive and export signed IPA
+        script: |
+          set -euo pipefail
+          xcode-project build-ipa --project Sequel.xcodeproj --scheme Sequel \
+            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((10 + PROJECT_BUILD_NUMBER))"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
