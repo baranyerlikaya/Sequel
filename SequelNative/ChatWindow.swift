@@ -17,12 +17,11 @@ struct ChatWindow: View {
   @State private var store = AppSession.store
   @State private var panel: Panel?
   @State private var showingGraph = false
-  @State private var dashboard = false
-  @State private var afterDashboard: Panel?
-  @State private var pendingGraph = false
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var compactColumn: NavigationSplitViewColumn = .detail
   @State private var rename: Chat?
+  @State private var folderChat: UUID?
+  @State private var folderName = ""
   @State private var title = ""
   @State private var deletion: Chat?
   @Environment(\.horizontalSizeClass) private var width
@@ -69,13 +68,12 @@ struct ChatWindow: View {
             }
           }
           .onOpenURL { url in
-            guard url.scheme == "sequel", panel == nil, !showingGraph, !dashboard else { return }
+            guard url.scheme == "sequel", panel == nil, !showingGraph else { return }
             switch url.host {
             case "new": if !store.busy { newChat() }
             case "graph": showingGraph = true
-            case "dashboard": dashboard = true
             case "agents": panel = .agents
-            case "library": panel = .library
+            case "library", "dashboard": panel = .library
             case "usage": panel = .usage
             case "schedule": panel = .schedule
             default: break
@@ -137,33 +135,6 @@ struct ChatWindow: View {
       }
     }
     .sequelSheet(item: $classify) { ClassifyChat(store: store, chat: $0) }
-    .fullScreenCover(
-      isPresented: $dashboard,
-      onDismiss: {
-        if pendingGraph {
-          pendingGraph = false
-          showingGraph = true
-        } else if let destination = afterDashboard {
-          afterDashboard = nil
-          panel = destination
-        }
-      }
-    ) {
-      Dashboard(
-        store: store,
-        open: { chat in
-          dashboard = false
-          openFromLibrary(chat)
-        },
-        route: { next in
-          afterDashboard = next
-          dashboard = false
-        },
-        graph: {
-          pendingGraph = true
-          dashboard = false
-        })
-    }
     .sequelSheet(item: $panel) { item in
       switch item {
       case .library: Organizer(store: store, open: openFromLibrary)
@@ -186,6 +157,13 @@ struct ChatWindow: View {
         Attachments(store: store, panel: $panel)
           .halfPage()
       }
+    }
+    .alert("New folder", isPresented: present($folderChat)) {
+      TextField("Folder name", text: $folderName)
+      Button("Cancel", role: .cancel) {}
+      Button("Move chat") {
+        if let id = folderChat { store.fileChat(id, inFolderNamed: folderName) }
+      }.disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
     .alert("Rename chat", isPresented: present($rename)) {
       TextField("Title", text: $title)
@@ -231,7 +209,7 @@ struct ChatWindow: View {
     History(
       store: store, panel: $panel, newChat: newChat,
       newChannel: { panel = .channel },
-      showGraph: { showingGraph = true }, showDashboard: { dashboard = true },
+      showGraph: { showingGraph = true },
       select: { chat in
         showConversation()
         if store.current.id != chat.id { store.open(chat) }
@@ -242,7 +220,22 @@ struct ChatWindow: View {
   }
 
   @ViewBuilder private func chatActions(_ chat: Chat) -> some View {
-    Button("Organize", systemImage: "folder") { classify = chat }
+    Menu("Move to folder", systemImage: "folder") {
+      Button("New folder…", systemImage: "folder.badge.plus") {
+        folderName = ""
+        folderChat = chat.id
+      }
+      ForEach(store.library.collections.filter { !$0.project }) { folder in
+        Button(folder.name) { store.moveChat(chat.id, toFolder: folder.id) }
+          .disabled(chat.folderID == folder.id)
+      }
+      if chat.folderID != nil {
+        Button("Remove from folder", systemImage: "folder.badge.minus") {
+          store.moveChat(chat.id, toFolder: nil)
+        }
+      }
+    }
+    Button("Project and category", systemImage: "tag") { classify = chat }
     Button("Rename", systemImage: "pencil") {
       title = chat.title
       rename = chat
@@ -278,7 +271,7 @@ struct ChatWindow: View {
             }.foregroundStyle(.primary).frame(minHeight: 44)
               .contentTransition(.opacity)
               .animation(reduced ? nil : .smooth(duration: 0.24), value: store.model)
-          }.buttonStyle(MetalPress(compact: true))
+          }.buttonStyle(.glass)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
           Button("New chat", systemImage: "square.and.pencil", action: newChat)
@@ -286,7 +279,6 @@ struct ChatWindow: View {
           Menu {
             Button("New channel", systemImage: "number") { panel = .channel }
             Button("Scheduled jobs", systemImage: "calendar") { panel = .schedule }
-            Button("Dashboard", systemImage: "square.grid.2x2") { dashboard = true }
             Button("Library", systemImage: "folder") { panel = .library }
             Button("Agents", systemImage: "person.2") { panel = .agents }
             Button("Graph", systemImage: "point.3.connected.trianglepath.dotted") {
@@ -327,101 +319,115 @@ struct History<Actions: View>: View {
   let newChat: () -> Void
   let newChannel: () -> Void
   let showGraph: () -> Void
-  let showDashboard: () -> Void
   let select: (Chat) -> Void
   let actions: (Chat) -> Actions
   @State private var query = ""
   @State private var editing: CollectionItem?
   @State private var selected: CollectionItem?
-  private func collections(_ project: Bool) -> some View {
-    let title = project ? "Projects" : "Folders"
-    let rows = store.library.collections.filter {
-      $0.project == project && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query))
-    }
-    return DisclosureGroup {
-      ForEach(rows) { item in
-        let chats = store.chats.filter { (project ? $0.projectID : $0.folderID) == item.id }
-        DisclosureGroup {
-          Button("New chat", systemImage: "square.and.pencil") {
-            var chat = Chat()
-            if project { chat.projectID = item.id } else { chat.folderID = item.id }
-            select(chat)
-          }
-          ForEach(chats) { chat in
-            Button {
-              select(chat)
-            } label: {
-              Text(chat.title).lineLimit(1)
-            }
-            .contextMenu { actions(chat) }
-          }
-          Button("Manage", systemImage: "ellipsis.circle") { selected = item }
+  private var projects: some View {
+    DisclosureGroup {
+      ForEach(store.library.collections.filter { $0.project }) { project in
+        Button {
+          selected = project
         } label: {
-          HStack {
-            Label(item.name, systemImage: item.symbol).lineLimit(1)
-            Spacer()
-            Text(chats.count.formatted()).font(.caption).foregroundStyle(.secondary)
-          }
-          .contextMenu {
-            Button("Edit") { editing = item }
-            Button("Manage chats") { selected = item }
-          }
-        }
+          Label(project.name, systemImage: project.symbol).lineLimit(1)
+        }.contextMenu { Button("Edit") { editing = project } }
       }
-      Button(project ? "New project" : "New folder", systemImage: "plus") {
-        editing = CollectionItem(
-          project: project, symbol: project ? "square.stack.3d.up" : "folder")
-      }.foregroundStyle(.secondary)
+      Button("New project", systemImage: "plus") {
+        editing = CollectionItem(project: true, symbol: "square.stack.3d.up")
+      }
     } label: {
-      Label(title, systemImage: project ? "square.stack.3d.up" : "folder")
+      Label("Projects", systemImage: "square.stack.3d.up")
+    }
+  }
+
+  private func folder(_ item: CollectionItem, chats: [Chat]) -> some View {
+    DisclosureGroup {
+      ForEach(chats) { chat in
+        Button {
+          select(chat)
+        } label: {
+          Text(chat.title).lineLimit(1)
+        }
+        .contextMenu { actions(chat) }
+      }
+      Button("Manage", systemImage: "ellipsis.circle") { selected = item }
+    } label: {
+      Label(item.name, systemImage: item.symbol).lineLimit(1)
+        .contextMenu { Button("Edit") { editing = item } }
     }
   }
 
   var body: some View {
-    let matches = store.chats.filter {
-      $0.matches(query) || ($0.category ?? "").localizedCaseInsensitiveContains(query)
+    let matchingIDs = Set(
+      store.library.collections.filter {
+        !query.isEmpty && $0.name.localizedCaseInsensitiveContains(query)
+      }.map(\.id))
+    let matches = store.chats.filter { chat in
+      chat.matches(query) || (chat.category ?? "").localizedCaseInsensitiveContains(query)
+        || chat.folderID.map(matchingIDs.contains) == true
+        || chat.projectID.map(matchingIDs.contains) == true
     }
     List {
       Button(action: newChat) { Label("New chat", systemImage: "square.and.pencil") }
-      Button("Dashboard", systemImage: "square.grid.2x2") { showDashboard() }
-      Button("Scheduled jobs", systemImage: "calendar") { panel = .schedule }
-      Button("Agents", systemImage: "person.2") { panel = .agents }
-      Button("Graph", systemImage: "point.3.connected.trianglepath.dotted", action: showGraph)
-      Section("Chats") {
-        collections(false)
-        collections(true)
-        Button("All collections", systemImage: "tray.full") { panel = .library }
-      }
-      let channels = matches.filter { $0.members != nil }.sorted { $0.pinned && !$1.pinned }
-      Section {
-        ForEach(channels) { chat in
-          Button {
-            select(chat)
-          } label: {
-            HStack {
-              Image(systemName: "number").foregroundStyle(.secondary)
-              Text(chat.title).lineLimit(1)
-              if chat.pinned { Image(systemName: "pin.fill").font(.caption2) }
-              Spacer()
-              if let count = chat.members?.count, count > 0 {
-                Text("\(count)").font(.caption).foregroundStyle(.secondary).accessibilityLabel(
-                  "\(count) agents")
-              }
-            }.contentShape(Rectangle())
-          }
-          .listRowBackground(
-            RoundedRectangle(cornerRadius: 15).fill(
-              .white.opacity(chat.id == store.current.id ? 0.11 : 0))
-          )
-          .contextMenu { actions(chat) }
+      if query.isEmpty {
+        projects
+        DisclosureGroup {
+          Button("Scheduled jobs", systemImage: "calendar") { panel = .schedule }
+          Button("Agents", systemImage: "person.2") { panel = .agents }
+          Button("Graph", systemImage: "point.3.connected.trianglepath.dotted", action: showGraph)
+          Button("Library", systemImage: "tray.full") { panel = .library }
+          Button(action: newChannel) { Label("New channel", systemImage: "number") }
+        } label: {
+          Label("Tools", systemImage: "square.grid.2x2")
         }
-        Button(action: newChannel) { Label("New channel", systemImage: "plus") }
-          .foregroundStyle(.secondary)
-      } header: {
-        Text("Channels")
+      }
+      let folders = store.library.collections.filter { !$0.project }
+      let folderIDs = Set(folders.map(\.id))
+      let byFolder = Dictionary(grouping: matches) { $0.folderID }
+      if query.isEmpty && !folders.isEmpty {
+        Section("Chats") {
+          ForEach(folders) { item in
+            folder(item, chats: byFolder[item.id] ?? [])
+          }
+        }
+      }
+      let channels = matches.filter {
+        $0.members != nil
+          && (!query.isEmpty || $0.pinned || $0.folderID.map(folderIDs.contains) != true)
+      }.sorted { $0.pinned && !$1.pinned }
+      if !channels.isEmpty {
+        Section {
+          ForEach(channels) { chat in
+            Button {
+              select(chat)
+            } label: {
+              HStack {
+                Image(systemName: "number").foregroundStyle(.secondary)
+                Text(chat.title).lineLimit(1)
+                if chat.pinned { Image(systemName: "pin.fill").font(.caption2) }
+                Spacer()
+                if let count = chat.members?.count, count > 0 {
+                  Text("\(count)").font(.caption).foregroundStyle(.secondary).accessibilityLabel(
+                    "\(count) agents")
+                }
+              }.contentShape(Rectangle())
+            }
+            .listRowBackground(
+              RoundedRectangle(cornerRadius: 15).fill(
+                .white.opacity(chat.id == store.current.id ? 0.11 : 0))
+            )
+            .contextMenu { actions(chat) }
+          }
+        } header: {
+          Text("Channels")
+        }
       }
       ForEach([true, false], id: \.self) { pinned in
-        let group = matches.filter { $0.members == nil && $0.pinned == pinned }
+        let group = matches.filter { chat in
+          chat.members == nil && chat.pinned == pinned
+            && (pinned || !query.isEmpty || chat.folderID.map(folderIDs.contains) != true)
+        }
         if !group.isEmpty {
           Section {
             ForEach(group) { chat in
@@ -433,11 +439,7 @@ struct History<Actions: View>: View {
               }
               .listRowBackground(
                 RoundedRectangle(cornerRadius: 15)
-                  .fill(.white.opacity(chat.id == store.current.id ? 0.10 : 0)).overlay {
-                    if chat.id == store.current.id {
-                      SilverSkin(radius: 15, phase: 0.7, strength: 0.55)
-                    }
-                  }
+                  .fill(.white.opacity(chat.id == store.current.id ? 0.10 : 0))
               )
               .contextMenu { actions(chat) }
             }
@@ -476,10 +478,17 @@ struct History<Actions: View>: View {
     .searchable(
       text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search chats"
     )
-    .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button("Settings", systemImage: "gearshape") { panel = .settings }
-      }
+    .safeAreaInset(edge: .bottom) {
+      HStack {
+        Spacer()
+        Button {
+          panel = .settings
+        } label: {
+          Label("Settings", systemImage: "gearshape").labelStyle(.iconOnly)
+            .font(.body).frame(width: 44, height: 44).contentShape(Circle())
+        }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+          .keyboardShortcut(",")
+      }.padding(.horizontal, 16).padding(.bottom, 8)
     }
   }
 }

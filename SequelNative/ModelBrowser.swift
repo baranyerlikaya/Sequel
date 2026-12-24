@@ -153,7 +153,7 @@ struct ModelPicker: View {
           modelID = search
           manual = provider
         }
-      }.buttonStyle(MetalPress(compact: true)).font(.subheadline)
+      }.buttonStyle(.glass).font(.subheadline)
       if assign != nil && provider.url != nil
         && (search.isEmpty || matches(provider.label) || matches(provider.model))
       {

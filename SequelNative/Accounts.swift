@@ -351,7 +351,7 @@ private struct SignIn: View {
             .foregroundStyle(.secondary)
           Text(code).font(.title.monospaced().bold()).textSelection(.enabled)
           Link("Open " + (address.host ?? "provider"), destination: address).buttonStyle(
-            MetalPress())
+            .glass)
           ProgressView("Waiting for approval")
         } else {
           ProgressView("Requesting a code")

@@ -145,7 +145,7 @@ struct UnlockPage: View {
               .deviceOwnerAuthentication, localizedReason: "Unlock Sequel")
           } catch { message = "Use your device passcode or biometrics to unlock." }
         }
-      }.buttonStyle(MetalPress()).disabled(checking)
+      }.buttonStyle(.glass).disabled(checking)
       Text(message).font(.footnote).foregroundStyle(.secondary)
     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.black).tint(.white)
   }

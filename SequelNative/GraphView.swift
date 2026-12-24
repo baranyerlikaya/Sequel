@@ -372,7 +372,7 @@ struct GraphView: View {
       }.buttonBorderShape(.capsule)
     }.buttonStyle(.plain).padding(18).frame(maxWidth: 430).glassEffect(
       .regular, in: .rect(cornerRadius: 30)
-    ).modifier(LiquidRim(radius: 30, energy: 0.58))
+    )
   }
 }
 
@@ -428,7 +428,7 @@ private struct GraphCanvas: View, Animatable {
       }
       context.stroke(
         normal, with: .color(.white.opacity(selected == nil ? 0.21 : 0.065)), lineWidth: 1)
-      context.stroke(lit, with: .color(Alloy.ice.opacity(0.85)), lineWidth: 1.45)
+      context.stroke(lit, with: .color(Color.white.opacity(0.85)), lineWidth: 1.45)
       let nodes =
         graph.nodes.filter { $0.id == selected } + graph.nodes.filter { $0.id != selected }
       var labels = [CGRect]()
@@ -452,7 +452,7 @@ private struct GraphCanvas: View, Animatable {
         layer.fill(
           Path(ellipseIn: dot),
           with: .linearGradient(
-            Gradient(colors: [.white, Alloy.pewter, .white, Alloy.ice]), startPoint: dot.origin,
+            Gradient(colors: [.white, Color.gray, .white, Color.white]), startPoint: dot.origin,
             endPoint: CGPoint(x: dot.maxX, y: dot.maxY))
         )
         if r >= 10 {

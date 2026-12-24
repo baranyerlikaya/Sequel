@@ -18,9 +18,13 @@ struct Organizer: View {
                 Label(item.name, systemImage: item.symbol)
               }.swipeActions { Button("Edit") { editing = item } }
             }
-            Button(projects ? "New project" : "New folder", systemImage: "plus") {
-              editing = CollectionItem(
-                project: projects, symbol: projects ? "square.stack.3d.up" : "folder")
+            if projects {
+              Button("New project", systemImage: "plus") {
+                editing = CollectionItem(project: true, symbol: "square.stack.3d.up")
+              }
+            } else if !store.library.collections.contains(where: { !$0.project }) {
+              Text("Use Move to folder in a chat’s menu to create a folder.").foregroundStyle(
+                .secondary)
             }
           }
         }
@@ -108,6 +112,7 @@ struct CollectionContents: View {
 struct CollectionEditor: View {
   let store: Workspace
   @State var item: CollectionItem
+  var onSave: ((CollectionItem) -> Void)? = nil
   @Environment(\.dismiss) private var dismiss
   @State private var confirm = false
   var body: some View {
@@ -151,6 +156,7 @@ struct CollectionEditor: View {
                 lib.collections.removeAll { $0.id == item.id }
                 lib.collections.append(item)
               }) {
+                onSave?(item)
                 dismiss()
               }
             }.disabled(item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -168,20 +174,15 @@ struct ClassifyChat: View {
   var body: some View {
     NavigationStack {
       Form {
-        ForEach([false, true], id: \.self) { project in
-          Section {
-            Picker(
-              project ? "Project" : "Folder", selection: project ? $chat.projectID : $chat.folderID
-            ) {
-              Text("None").tag(nil as UUID?)
-              ForEach(store.library.collections.filter { $0.project == project }) { item in
-                Text(item.name).tag(Optional(item.id))
-              }
+        Section {
+          Picker("Project", selection: $chat.projectID) {
+            Text("None").tag(nil as UUID?)
+            ForEach(store.library.collections.filter { $0.project }) { item in
+              Text(item.name).tag(Optional(item.id))
             }
-            Button(project ? "Create project" : "Create folder") {
-              adding = CollectionItem(
-                project: project, symbol: project ? "square.stack.3d.up" : "folder")
-            }
+          }
+          Button("Create project") {
+            adding = CollectionItem(project: true, symbol: "square.stack.3d.up")
           }
         }
         Section("Category") {
@@ -192,8 +193,8 @@ struct ClassifyChat: View {
             Button(tag) { chat.category = tag }
           }
         }
-      }.navigationTitle("Organize").sequelSheet(item: $adding) {
-        CollectionEditor(store: store, item: $0)
+      }.navigationTitle("Project and category").sequelSheet(item: $adding) {
+        CollectionEditor(store: store, item: $0, onSave: { chat.projectID = $0.id })
       }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -202,7 +203,6 @@ struct ClassifyChat: View {
         ToolbarItem(placement: .confirmationAction) {
           Button("Save", systemImage: "checkmark") {
             if var latest = store.chats.first(where: { $0.id == chat.id }) {
-              latest.folderID = chat.folderID
               latest.projectID = chat.projectID
               let value = chat.category?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
               latest.category = value.isEmpty ? nil : value

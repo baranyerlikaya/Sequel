@@ -28,7 +28,6 @@ struct Conversation: View {
   @State private var noteFailure: String?
   @State private var savedNotice = false
   private var empty: Bool { store.current.messages.isEmpty }
-  private var centered: Bool { empty && width == .regular && !typing.wrappedValue }
   private var motion: Animation? { reduced ? nil : .snappy(duration: 0.26) }
 
   var body: some View {
@@ -39,7 +38,7 @@ struct Conversation: View {
           if !typing.wrappedValue {
             welcome.transition(reduced ? .opacity : .arrival())
           }
-          if !centered { Spacer(minLength: 0) }
+          Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .transition(.opacity)
@@ -54,12 +53,10 @@ struct Conversation: View {
           .frame(maxWidth: 728)
           .padding(.horizontal, 14)
           .padding(.bottom, 8)
-        if centered { Spacer(minLength: 0).frame(maxHeight: 290) }
       }
     }
     .background { Color.black.ignoresSafeArea() }
     .animation(motion, value: typing.wrappedValue)
-    .animation(motion, value: centered)
     .animation(motion, value: empty)
     .animation(reduced ? nil : .easeOut(duration: 0.18), value: store.current.id)
     .onChange(of: store.current.id) { _, _ in
@@ -117,42 +114,37 @@ struct Conversation: View {
         if store.current.members != nil {
           Text("# " + store.current.title).font(.title.bold())
           if store.team.isEmpty {
-            Button("Add agents") { panel = .participants }.buttonStyle(MetalPress())
+            Button("Add agents") { panel = .participants }.buttonStyle(.glass)
           } else {
             Text(store.team.map(\.name).joined(separator: " · "))
               .foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.center)
             Button("Channel settings") { panel = .participants }.buttonStyle(.plain)
           }
         } else {
-          if !store.temporary { SequelMark(reduced: reduced, size: width == .regular ? 156 : 118) }
+          if !store.temporary {
+            Image("WelcomeMark").resizable().scaledToFit().frame(width: 68, height: 68)
+              .accessibilityHidden(true)
+          }
           Text(store.temporary ? "Temporary chat" : "What can I help with?")
             .font(.title.weight(.semibold)).multilineTextAlignment(.center)
           if store.temporary {
             Text("This chat won’t appear in history. A connected provider may retain messages.")
               .foregroundStyle(.secondary).multilineTextAlignment(.center)
-          } else {
-            Button {
-              panel = .channel
-            } label: {
-              Label("New channel", systemImage: "number")
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                .frame(minHeight: 44)
-            }.buttonStyle(.plain)
           }
         }
         if store.requiresAvailableDevice && modelAvailable == false {
           Button("Connect a model") { panel = .models }
-            .font(.subheadline.weight(.medium)).tint(.white).buttonStyle(MetalPress())
+            .font(.subheadline.weight(.medium)).tint(.white).buttonStyle(.glass)
         }
       }.padding(.horizontal, 16).padding(.bottom, 24)
-      SequelMark(reduced: reduced, size: 52)
+      Text("Sequel").font(.headline)
     }
   }
 
   private var timeline: some View {
     ScrollViewReader { reader in
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 26) {
+        LazyVStack(alignment: .leading, spacing: spacing <= 2 ? 16 : 26) {
           ForEach(store.visibleMessages) { item in
             message(item)
               .transition(reduced ? .identity : .arrival(user: item.fromUser))
@@ -162,7 +154,7 @@ struct Conversation: View {
               || !store.remaining.isEmpty)
           {
             Button("Retry", systemImage: "arrow.clockwise") { store.generate() }
-              .buttonStyle(MetalPress())
+              .buttonStyle(.glass)
           }
           Color.clear.frame(height: 1).id("end")
         }
@@ -195,7 +187,7 @@ struct Conversation: View {
         if !nearEnd {
           Button("Latest", systemImage: "arrow.down") {
             withAnimation(motion) { reader.scrollTo("end", anchor: .bottom) }
-          }.labelStyle(.iconOnly).buttonStyle(MetalPress()).buttonBorderShape(.circle)
+          }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
             .padding(.bottom, 8).transition(.opacity)
         }
       }
@@ -224,16 +216,16 @@ struct Conversation: View {
               Image(uiImage: uiImage).resizable().scaledToFit().frame(maxHeight: 212)
                 .clipShape(.rect(cornerRadius: 20))
             }
-            Text(item.text).font(.system(size: size * fontScale)).lineSpacing(max(1, spacing - 2))
-              .padding(.horizontal, 16).padding(.vertical, 11)
-              .background(Alloy.bubble, in: .rect(cornerRadius: 22)).overlay {
-                SilverSkin(radius: 22, phase: 0.65, strength: 0.32)
-              }
+            if !item.text.isEmpty {
+              Text(item.text).font(.system(size: size * fontScale)).lineSpacing(max(1, spacing - 2))
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Color(white: 0.14), in: .rect(cornerRadius: 22))
+            }
           }.padding(.leading, 44)
         } else if store.busy && item.id == store.responseID && item.text.isEmpty {
           ThinkingIndicator(reduced: reduced).transition(.opacity)
         } else {
-          answer(item.text, streaming: store.busy && item.id == store.responseID)
+          answer(item.text)
             .transition(reduced ? .identity : .arrival())
         }
       }
@@ -279,19 +271,12 @@ struct Conversation: View {
     }.frame(maxWidth: .infinity, alignment: item.fromUser ? .trailing : .leading)
   }
 
-  private func answer(_ text: String, streaming: Bool) -> some View {
+  private func answer(_ text: String) -> some View {
     let formatted = try? AttributedString(
       markdown: text,
       options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
     let value = formatted ?? AttributedString(text)
-    return Group {
-      if streaming && !reduced {
-        Text(value).textRenderer(ReplyReveal(displayed: Double(value.characters.count)))
-          .animation(.linear(duration: 0.14), value: text)
-      } else {
-        Text(value)
-      }
-    }.font(.system(size: size * fontScale)).lineSpacing(spacing)
+    return Text(value).font(.system(size: size * fontScale)).lineSpacing(spacing)
       .fixedSize(horizontal: false, vertical: true)
   }
 
@@ -311,9 +296,7 @@ struct Conversation: View {
         } label: {
           Label("Add", systemImage: "plus").font(.title3).labelStyle(.iconOnly)
             .frame(width: 50, height: 50).contentShape(Rectangle())
-        }.glassEffect(.regular.interactive(), in: .circle).modifier(
-          LiquidRim(radius: 25, energy: typing.wrappedValue ? 0.75 : 0)
-        ).padding(.bottom, 2)
+        }.glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 2)
         VStack(alignment: .leading, spacing: 0) {
           if let data = store.photo, let image = UIImage(data: data) {
             Button {
@@ -371,16 +354,11 @@ struct Conversation: View {
             Button(action: performAction) {
               Image(systemName: actionIcon).font(.body.bold())
                 .foregroundStyle(.black)
-                .frame(width: 36, height: 36).background {
-                  SilverSkin(radius: 18, phase: store.canSend ? 1.1 : -1.1, bright: true)
-                }.shadow(
-                  color: Alloy.ice.opacity(store.canSend ? 0.4 : 0.12), radius: 7
-                )
-                .modifier(SendPulse(trigger: actionIcon, reduced: reduced))
+                .frame(width: 36, height: 36).background(.white, in: .circle)
                 .frame(width: 52, height: 52).contentShape(Rectangle())
                 .contentTransition(reduced ? .identity : .symbolEffect(.replace))
             }
-            .buttonStyle(MercuryTap())
+            .buttonStyle(.plain)
             .accessibilityLabel(Text(actionTitle))
             .keyboardShortcut(
               store.canSend && !store.busy && !speech.listening
@@ -389,12 +367,7 @@ struct Conversation: View {
             .disabled(store.current.members != nil && store.team.isEmpty)
           }
         }.frame(minHeight: 54)
-          .modifier(Quicksilver(signal: store.canSend ? 1 : store.busy ? 2 : 0))
-          .glassEffect(.regular, in: .rect(cornerRadius: 27)).modifier(
-            LiquidRim(
-              radius: 27,
-              energy: store.busy || speech.listening
-                ? 1 : store.canSend ? 0.8 : typing.wrappedValue ? 0.55 : 0))
+          .glassEffect(.regular, in: .rect(cornerRadius: 27))
       }
     }
     .foregroundStyle(.white)

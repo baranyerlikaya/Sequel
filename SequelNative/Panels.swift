@@ -161,7 +161,7 @@ struct DraftEditor: View {
                 issue = $0
               }
             }
-          }.buttonStyle(MetalPress(compact: true))
+          }.buttonStyle(.glass)
           Menu {
             if !store.temporary {
               Button("Save snippet", systemImage: "bookmark") { saving = true }
@@ -172,7 +172,7 @@ struct DraftEditor: View {
             Label("Draft actions", systemImage: "ellipsis").labelStyle(.iconOnly).frame(
               width: 30, height: 32)
           }
-          .buttonStyle(MetalPress(compact: true)).disabled(store.draft.isEmpty || speech.listening)
+          .buttonStyle(.glass).disabled(store.draft.isEmpty || speech.listening)
         }
       }.padding(.horizontal, 20).padding(.bottom, 10).background(.black)
         .navigationTitle("Draft").navigationBarTitleDisplayMode(.inline)

@@ -15,6 +15,9 @@ struct Checks {
       try UpdateChecks.migration(archive: archive)
       try await UpdateChecks.routing(folder: folder)
     #endif
+    var photoChat = Chat()
+    photoChat.append(Message(text: "", fromUser: true, photo: Data([1])))
+    precondition(photoChat.title == "Photo")
     var chat = Chat()
     chat.append(Message(text: "A  day\nin Istanbul", fromUser: true))
     chat.append(Message(text: "Try the ferry.", fromUser: false))
@@ -52,12 +55,29 @@ struct Checks {
       store.send()
       while store.busy { await Task.yield() }
       precondition(store.current.messages.count == 2 && store.chats.count == 1)
+      var withProject = store.current
+      let project = CollectionItem(name: "Work", project: true)
+      store.update { $0.collections.append(project) }
+      withProject.projectID = project.id
+      store.save(withProject)
+      store.fileChat(withProject.id, inFolderNamed: "  Work  ")
+      let filedFolderID = store.current.folderID!
+      precondition(filedFolderID != project.id && store.current.projectID == project.id)
+      store.fileChat(withProject.id, inFolderNamed: "work")
+      store.moveChat(withProject.id, toFolder: project.id)
+      precondition(store.library.collections.count == 2 && store.current.folderID == filedFolderID)
+      let filed = try archive.read()
+      precondition(filed.first?.folderID == filedFolderID)
+      store.moveChat(withProject.id, toFolder: nil)
+      precondition(store.current.folderID == nil && store.current.projectID == project.id)
       let saved = store.current
       store.draft = "Next message"
       store.open(temporary: true)
       store.draft = "Do not persist"
       store.send()
       while store.busy { await Task.yield() }
+      store.fileChat(store.current.id, inFolderNamed: "Temporary")
+      precondition(store.library.collections.count == 2)
       let durable = try archive.read()
       precondition(durable == [saved])
       store.open(saved)

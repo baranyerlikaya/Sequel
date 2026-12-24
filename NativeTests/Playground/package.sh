@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 app="$tmp/Sequel.swiftpm"
 mkdir "$app"
 cp NativeTests/Playground/Package.swift.in "$app/Package.swift"
-cp SequelNative/Flow.bin SequelNative/*.swift LICENSE "$app/"
+cp SequelNative/*.swift LICENSE "$app/"
 cp -R SequelNative/Assets.xcassets "$app/"
 mkdir -p "$app/Assets.xcassets/AccentColor.colorset"
 cat > "$app/Assets.xcassets/AccentColor.colorset/Contents.json" <<'JSON'

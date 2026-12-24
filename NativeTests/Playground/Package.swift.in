@@ -27,5 +27,5 @@ let package = Package(
             appCategory: .productivity
         )
     ],
-    targets: [.executableTarget(name: "AppModule", path: ".", exclude: ["LICENSE"], resources: [.copy("Flow.bin")])]
+    targets: [.executableTarget(name: "AppModule", path: ".", exclude: ["LICENSE"])]
 )

@@ -23,8 +23,6 @@ private struct PanelStyle: ViewModifier {
         ZStack(alignment: .top) {
           Rectangle().fill(.ultraThinMaterial)
           Color.black.opacity(0.52)
-          SilverSkin(radius: 34, phase: 0.93, strength: 0.5).mask(
-            LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .bottom))
         }
       }
       .presentationDragIndicator(.visible)

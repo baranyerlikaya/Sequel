@@ -16,7 +16,7 @@ struct AgentLibrary: View {
               "Give an agent a name and tell it how to respond. You can reuse it across channels.")
           } actions: {
             Button("Create agent") { editing = Agent() }
-              .buttonStyle(MetalPress())
+              .buttonStyle(.glass)
           }
         } else {
           List(store.agents) { agent in

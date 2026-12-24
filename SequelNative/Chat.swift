@@ -153,6 +153,7 @@ struct Chat: Codable, Identifiable, Equatable {
       title = String(
         message.text.split(whereSeparator: { $0.isWhitespace })
           .joined(separator: " ").prefix(60))
+      if title.isEmpty && message.photo != nil { title = "Photo" }
     }
     messages.append(message)
     updated = Date()

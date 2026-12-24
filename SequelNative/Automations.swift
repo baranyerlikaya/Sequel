@@ -245,7 +245,7 @@ struct SchedulePage: View {
         }
       }
       Button("Edit") { editor = item }
-    }.buttonStyle(MetalPress(compact: true)).disabled(runner.running.contains(item.id))
+    }.buttonStyle(.glass).disabled(runner.running.contains(item.id))
     if let history = item.history {
       Text("Run history").font(.headline)
       ForEach(history) { run in

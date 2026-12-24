@@ -278,6 +278,29 @@ final class Workspace {
     photo = photos.removeValue(forKey: chat.id)
   }
 
+  // Use the latest saved chat, even when a response finished while the menu was open.
+  func moveChat(_ id: UUID, toFolder folderID: UUID?) {
+    guard var chat = chats.first(where: { $0.id == id }) else { return }
+    if let folderID {
+      guard library.collections.contains(where: { !$0.project && $0.id == folderID }) else { return }
+    }
+    chat.folderID = folderID
+    save(chat)
+  }
+
+  func fileChat(_ id: UUID, inFolderNamed rawName: String) {
+    let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, chats.contains(where: { $0.id == id }) else { return }
+    if let folder = library.collections.first(where: {
+      !$0.project && $0.name.caseInsensitiveCompare(name) == .orderedSame
+    }) {
+      moveChat(id, toFolder: folder.id)
+      return
+    }
+    let folder = CollectionItem(name: name)
+    if update({ $0.collections.append(folder) }) { moveChat(id, toFolder: folder.id) }
+  }
+
   func save(_ chat: Chat) {
     if temporary && current.id == chat.id { return }
     do {
