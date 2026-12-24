@@ -23,6 +23,8 @@ extension AnyTransition {
 
 struct ThinkingIndicator: View {
   let reduced: Bool
+  let status: String
+  @State private var started = Date()
   var body: some View {
     TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduced)) { time in
       HStack(spacing: 4) {
@@ -32,9 +34,11 @@ struct ThinkingIndicator: View {
           Capsule().fill(.primary.opacity(0.35 + wave * 0.55))
             .frame(width: 3, height: 5 + 11 * wave)
         }
-        Text("Thinking…").font(.subheadline).foregroundStyle(.secondary).padding(.leading, 6)
-      }.frame(height: 26)
-    }.accessibilityElement(children: .ignore).accessibilityLabel("Thinking")
+        Text(status).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 6)
+        Text(started, style: .timer).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+          .frame(maxWidth: 66, alignment: .leading)
+      }.frame(minHeight: 26)
+    }.accessibilityElement(children: .ignore).accessibilityLabel(Text(status))
   }
 }
 

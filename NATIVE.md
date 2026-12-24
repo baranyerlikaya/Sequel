@@ -14,6 +14,22 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.10
+
+Tap the row above the composer to see the text token estimate, configured history window, daily limits and any token counts reported for the latest reply. The estimate uses UTF-8 length and excludes photos, retrieved excerpts and provider-specific overhead. It does not measure the model’s maximum token capacity.
+
+**Thinking effort** applies to the primary model of the current chat. Auto leaves effort selection to the provider. Compatible Responses, Chat Completions, Gemini and Claude endpoints accept different controls. Custom endpoints may reject explicit choices. Expand **Thinking summary** to read public summaries returned by supported Responses and Gemini models. Summaries are saved with the reply and sync with eligible personal chats. Models that omit summaries still show elapsed time during generation.
+
+### Reviewing an agent request
+
+Ask an agent to list channels or inspect a channel by name. Open **Review shared text** to see the exact question and data, then select **Share once** or **Deny**. A directory request includes names, member order and message counts. A channel inspection includes up to 12 recent text excerpts of 420 characters each. Lists stop at 80 entries. The preview caps the data at 5,200 characters. The agent's primary model receives the approved data with its configured instructions. There is no automatic fallback on this call. A changed preview or destination invalidates approval.
+
+The same review applies to agent names and models, folder and project listings, project briefs and chat names, job status, notes, snippets, recent usage and named saved chats. General history lookup now excludes channels. If the model does not request access, use **+ → Channel context** to preview and insert an excerpt manually. Sending that draft uses the ordinary chat routing and retention rules.
+
+System actions require review. Mail and Messages open drafts. Calendar opens the native event editor with a suggested time one hour ahead. A contact picker inserts only the selected name in the draft. Maps and DuckDuckGo searches send the displayed query. Clipboard and share actions use the displayed text. Availability depends on the device and configured accounts.
+
+The manual Codemagic **sequel-layout** workflow uses disposable simulators and sample data for iPhone and iPad PNGs. It requires an installed iOS 26 Simulator runtime.
+
 ## Sequel 2.9
 
 Main pages replace the detail column. On compact devices use the native back control to reach the sidebar. New chat lives in the sidebar and the temporary toggle appears only before the first message of an ordinary chat.
@@ -22,7 +38,7 @@ A prior active provider migrates to a default Sequel agent. Agents previously fo
 
 ### One-time permissions
 
-A configured agent can propose a single supported action as structured data. Select **Review request** and inspect the target and values. **Allow once** accepts only that proposal for the latest reply in this chat. Switching chats, a new turn or rejecting the request invalidates the proposal. Temporary chats do not offer actions. There is no permanent grant.
+A configured agent can propose a single supported action as structured data. Inspect the target and values in the permission card. **Allow once** accepts only that proposal for the latest reply in this chat. Switching chats, a new turn or rejecting the request invalidates the proposal. Temporary chats do not offer actions. There is no permanent grant.
 
 Supported operations include creating channels, collections and agents, changing the lead, filing or deleting the current chat, writing graph notes, drafting jobs and changing display preferences. History access needs a separate confirmation. Account setup, files, external tools and other sensitive actions open the corresponding controls for manual completion. Model output cannot supply executable code, credentials or arbitrary settings keys.
 

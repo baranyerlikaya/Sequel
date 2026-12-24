@@ -144,14 +144,19 @@ struct ChatWindow: View {
         case "agents": navigate(.agents)
         case "editor": navigate(.editor)
         case "history": compactColumn = .sidebar
-        case "channel", "members", "mention":
+        case "channel", "members", "mention", "permission":
           if let chat = store.chats.first {
             store.open(chat)
             if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "members" {
               panel = .participants
             } else if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "mention" {
-              panel = .participants
+              store.draft = "How would you revise the first line?"
               typing = true
+            } else if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "permission",
+              let agent = store.lead, let message = chat.messages.last
+            {
+              store.pendingAction = ActionRequest(
+                #"{"action":"listChannels"}"#, source: chat.id, message: message.id, agent: agent)
             }
           }
         default: break
@@ -322,28 +327,25 @@ struct ChatWindow: View {
           Button {
             panel = store.current.members == nil ? .models : .participants
           } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
               if store.current.members != nil {
-                Label(store.current.title, systemImage: store.current.symbol ?? "number")
-                  .labelStyle(.titleAndIcon).font(.headline).lineLimit(1)
-              } else {
-                if store.temporary {
-                  Image(systemName: "lock").accessibilityLabel("Temporary session")
-                }
-                Text(
-                  store.defaultName
-                )
-                .font(.headline).lineLimit(1)
+                Image(systemName: store.current.symbol ?? "number")
+              } else if store.temporary {
+                Image(systemName: "lock").accessibilityLabel("Temporary session")
               }
+              Text(store.current.members == nil ? store.defaultName : store.current.title)
+                .lineLimit(1).truncationMode(.tail)
               if store.historyAllowed {
-                Image(systemName: "bubble.left.and.bubble.right").font(.caption).accessibilityLabel(
+                Image(systemName: "bubble.left.and.bubble.right").accessibilityLabel(
                   "Chat access enabled")
               }
-              Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
-            }.foregroundStyle(.primary).frame(minHeight: 44)
-              .contentTransition(.opacity)
-              .animation(reduced ? nil : .smooth(duration: 0.24), value: store.defaultName)
-          }.buttonStyle(.glass)
+              Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+            }.font(.subheadline.weight(.medium))
+              .frame(maxWidth: width == .compact ? 124 : 200, minHeight: 44)
+              .contentShape(Rectangle()).contentTransition(.opacity)
+              .animation(reduced ? nil : .smooth(duration: 0.2), value: store.defaultName)
+          }.buttonStyle(.plain)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
           if store.current.messages.isEmpty && store.current.members == nil {
@@ -505,7 +507,7 @@ struct History<Actions: View>: View {
             Spacer()
             if query.isEmpty {
               Button("New channel", systemImage: "plus", action: newChannel)
-                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 36)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 44, height: 44)
                 .disabled(store.busy)
             }
           }

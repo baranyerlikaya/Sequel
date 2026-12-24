@@ -19,6 +19,13 @@ struct Attachments: View {
           PhotosPicker(selection: $photo, matching: .images) {
             Label("Photo", systemImage: "photo")
           }.disabled(store.needsDevice)
+          if !store.temporary {
+            NavigationLink {
+              ChannelContextPicker(store: store, close: { panel = nil })
+            } label: {
+              Label("Channel context", systemImage: "number")
+            }
+          }
           Button("PDF or text file", systemImage: "doc") { importing = true }
           NavigationLink {
             InsertText(store: store, notes: true, close: { panel = nil })
@@ -157,7 +164,7 @@ struct DraftEditor: View {
                 issue = $0
               }
             }
-          }.buttonStyle(.glass)
+          }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
           Menu {
             if !store.temporary {
               Button("Save snippet", systemImage: "bookmark") { saving = true }
@@ -166,7 +173,7 @@ struct DraftEditor: View {
             Button("Clear", systemImage: "trash", role: .destructive) { confirm = true }
           } label: {
             Label("Draft actions", systemImage: "ellipsis").labelStyle(.iconOnly).frame(
-              width: 30, height: 32)
+              width: 30, height: 30)
           }
           .buttonStyle(.glass).disabled(store.draft.isEmpty || speech.listening)
         }
@@ -246,6 +253,44 @@ private struct InsertText: View {
             issue = error.localizedDescription
           }
         }
+      }
+  }
+}
+
+private struct ChannelContextPicker: View {
+  let store: Workspace
+  let close: () -> Void
+  var body: some View {
+    let channels = store.chats.filter { $0.members != nil }
+    List(channels) { channel in
+      NavigationLink {
+        let names = store.resolve(channel.members ?? []).map(\.name).joined(separator: ", ")
+        let lines = channel.messages.suffix(12).map {
+          $0.author + ": " + String($0.text.prefix(420))
+        }
+        let preview = (["#" + channel.title, "Agents (lead first) · " + names] + lines).joined(
+          separator: "\n")
+        ScrollView {
+          Text(verbatim: preview).textSelection(.enabled).frame(
+            maxWidth: .infinity, alignment: .leading
+          ).padding()
+        }
+        .safeAreaInset(edge: .bottom) {
+          VStack {
+            Text("This text will be part of your message when you send it.").font(.footnote)
+              .foregroundStyle(.secondary)
+            Button("Insert into draft") {
+              store.draft += (store.draft.isEmpty ? "" : "\n\n") + preview + "\n"
+              close()
+            }.buttonStyle(.glass)
+          }.padding().frame(maxWidth: .infinity).background(.regularMaterial)
+        }.navigationTitle("Preview")
+      } label: {
+        Label(channel.title, systemImage: channel.symbol ?? "number")
+      }
+    }.navigationTitle("Channel context")
+      .overlay {
+        if channels.isEmpty { ContentUnavailableView("No channels", systemImage: "number") }
       }
   }
 }

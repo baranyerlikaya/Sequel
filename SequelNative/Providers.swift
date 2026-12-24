@@ -73,6 +73,7 @@ struct Connection: Codable, Equatable, Identifiable {
   var subscription: Subscription?
   var registration: OAuthRegistration?
   var planKey: Bool?
+  var requestedEffort: ThinkingEffort?
   var subscriptionHost: String? {
     subscription == .oauth ? registration?.endpoint : subscription?.endpoint
   }
@@ -354,6 +355,7 @@ struct Connection: Codable, Equatable, Identifiable {
       if let outputLimit { options["maxOutputTokens"] = outputLimit }
       if !options.isEmpty { result["generationConfig"] = options }
     }
+    if let requestedEffort { applyThinking(requestedEffort, to: &result) }
     return try JSONSerialization.data(withJSONObject: result)
   }
 
@@ -471,5 +473,61 @@ struct DiagnosticEntry: Identifiable, Codable {
   let message: String
   var report: String {
     "\(time.ISO8601Format()) · \(api) · \(provider.uuidString.prefix(8))\n\(message)"
+  }
+}
+
+enum ThinkingEffort: String, CaseIterable, Codable {
+  case auto, low, medium, high
+}
+
+extension Connection {
+  var efforts: [ThinkingEffort] {
+    let id = model.lowercased()
+    if api == .gemini {
+      if id.contains("gemini-3") && id.contains("pro") { return [.auto, .low, .high] }
+      if !id.contains("gemini-2.5") && !id.contains("gemini-3") { return [.auto] }
+    }
+    if api == .claude && !id.contains("4-6") && !id.contains("4-7") && !id.contains("4.6")
+      && !id.contains("4.7")
+    {
+      return [.auto]
+    }
+    if base?.host == "api.openai.com" && !isReasoningModel { return [.auto] }
+    return ThinkingEffort.allCases
+  }
+  private var isReasoningModel: Bool {
+    let id = model.lowercased()
+    return ["gpt-5", "o3", "o4"].contains(where: id.hasPrefix) && !id.contains("chat-latest")
+  }
+  func applyThinking(_ choice: ThinkingEffort, to body: inout [String: Any]) {
+    let selected = efforts.contains(choice) && choice != .auto
+    switch api {
+    case .responses:
+      var config = [String: String]()
+      if selected { config["effort"] = choice.rawValue }
+      if isReasoningModel || selected || subscription == .codex { config["summary"] = "auto" }
+      if !config.isEmpty { body["reasoning"] = config }
+    case .chat:
+      if selected { body["reasoning_effort"] = choice.rawValue }
+    case .gemini:
+      guard efforts.count > 1 else { return }
+      var options = body["generationConfig"] as? [String: Any] ?? [:]
+      var thinking: [String: Any] = ["includeThoughts": true]
+      if selected {
+        if model.lowercased().contains("gemini-3") {
+          thinking["thinkingLevel"] = choice.rawValue.uppercased()
+        } else {
+          thinking["thinkingBudget"] = choice == .low ? 1024 : choice == .medium ? 4096 : 8192
+        }
+      }
+      options["thinkingConfig"] = thinking
+      body["generationConfig"] = options
+    case .claude:
+      if selected {
+        body["thinking"] = ["type": "adaptive"]
+        body["output_config"] = ["effort": choice.rawValue]
+        body.removeValue(forKey: "temperature")
+      }
+    }
   }
 }

@@ -140,7 +140,33 @@ struct Limits: Codable, Equatable {
   var active: Bool { requests > 0 || tokens > 0 }
 }
 
-struct TokenReport: Equatable {
+struct TokenReport: Equatable, Codable {
+  var summary: String?
+  var reasoningTokens: Int?
+  var model: String?
+
+  // Only collect explicitly public summaries. Never include signatures or opaque reasoning data.
+  mutating func acceptSummary(_ line: String, api: ProviderAPI) -> Bool {
+    typealias Object = [String: Any]
+    guard line.hasPrefix("data:"), (summary?.utf8.count ?? 0) < 24000,
+      let event = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? Object
+    else { return false }
+    var fragment = ""
+    switch api {
+    case .responses:
+      if event["type"] as? String == "response.reasoning_summary_text.delta" {
+        fragment = event["delta"] as? String ?? ""
+      }
+    case .gemini:
+      let content = (event["candidates"] as? [Object])?.first?["content"] as? Object
+      fragment = (content?["parts"] as? [Object] ?? []).filter { $0["thought"] as? Bool == true }
+        .compactMap { $0["text"] as? String }.joined()
+    case .chat, .claude: break
+    }
+    guard !fragment.isEmpty else { return false }
+    summary = (summary ?? "") + String(fragment.prefix(24000))
+    return true
+  }
   var input: Int?
   var output: Int?
   var remaining: String?
@@ -159,6 +185,10 @@ struct TokenReport: Equatable {
     let o =
       (usage["completion_tokens"] as? Int) ?? (usage["output_tokens"] as? Int)
       ?? (usage["candidatesTokenCount"] as? Int)
+    let details = (usage["output_tokens_details"] ?? usage["completion_tokens_details"]) as? Object
+    if let count = (details?["reasoning_tokens"] ?? usage["thoughtsTokenCount"]) as? Int {
+      reasoningTokens = max(0, count)
+    }
     if let i { input = min(1_000_000_000, max(0, i)) }
     if let o { output = min(1_000_000_000, max(0, o)) }
   }

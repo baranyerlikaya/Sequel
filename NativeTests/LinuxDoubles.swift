@@ -24,6 +24,7 @@
     @MainActor static var models: [String] = []
     @MainActor static var fail: [String: Error] = [:]
     @MainActor static var partials = Set<String>()
+    @MainActor static var lastPrompt = ""
     @MainActor static var destinations: [UUID?] = []
     @MainActor
     static func stream(
@@ -32,6 +33,7 @@
       update: @escaping @MainActor (String) -> Void
     ) async throws -> String {
       try Task.checkCancellation()
+      lastPrompt = chat.transcript
       destinations.append(service?.id)
       let model = service?.model ?? "device"
       models.append(model)

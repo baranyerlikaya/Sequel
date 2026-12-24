@@ -21,14 +21,13 @@ agents = [
 members = [a["id"] for a in agents]
 messages = [
     dict(id=uid(), fromUser=True, text="How should I open my essay about moving away?",
-         recipients=members),
+         recipients=members[:1]),
 ]
-for agent, text in zip(agents, [
-    "Start with the last object you packed. Let one small detail tell us what you’re leaving behind.",
-    "Try this opening:\n\n“I left the kitchen clock until last. For an hour, it was the only thing in the room.”",
-]):
-    messages.append(dict(id=uid(), text=text, fromUser=False,
-                         agent=dict(id=agent["id"], name=agent["name"])))
+messages.append(dict(
+    id=uid(), text="Try this opening:\n\n“I left the kitchen clock until last. For an hour, it was the only thing in the room.”",
+    fromUser=False, agent=dict(id=agents[0]["id"], name=agents[0]["name"]),
+    report=dict(summary="Compare two openings and focus on a single visual detail.",
+                input=184, output=42, reasoningTokens=18, model="Sample model")))
 chat = dict(id=uid(), title="Writing", pinned=False, updated=800000000,
             members=members, messages=messages)
 (folder / "agents.data").write_text(json.dumps(agents))

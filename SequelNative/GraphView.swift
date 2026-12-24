@@ -104,12 +104,14 @@ struct GraphView: View {
                 .id(focus.id)
                 .transition(reduced ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             } else if !graph.nodes.isEmpty {
-              HStack(spacing: 16) {
+              HStack(spacing: 6) {
                 Button("How links work", systemImage: "info.circle") { browser = .help }.labelStyle(
-                  .iconOnly)
+                  .iconOnly
+                ).frame(width: 44, height: 44)
                 Text("\(graph.nodes.count) nodes · \(graph.edges.count) links").monospacedDigit()
                   .font(.subheadline)
                 Button("Fit graph", systemImage: "viewfinder") { fit(size) }.labelStyle(.iconOnly)
+                  .frame(width: 44, height: 44)
               }.padding(.horizontal, 18).frame(minHeight: 48).glassEffect()
             }
           }.padding(.horizontal, 14).padding(.bottom, 12)
@@ -353,9 +355,9 @@ struct GraphView: View {
         }
         Spacer()
         Button("Deselect", systemImage: "xmark") { select(nil) }.labelStyle(.iconOnly).frame(
-          width: 36, height: 36)
+          width: 44, height: 44)
       }
-      HStack(spacing: 12) {
+      HStack(spacing: 6) {
         if node.kind != .tag {
           Button(node.kind == .agent || node.kind == .note ? "Edit" : "Open") {
             if let chat = store.chats.first(where: { $0.id.uuidString == node.id }) {
@@ -373,8 +375,13 @@ struct GraphView: View {
         Button("Connections", systemImage: "list.bullet") { browser = .neighbors }.labelStyle(
           .iconOnly
         ).frame(width: 44, height: 44).contentShape(Rectangle()).disabled(related.isEmpty)
-        Spacer()
-        Button(local ? "Show all" : "Focus") { withAnimation(motion) { local.toggle() } }.disabled(
+        Spacer(minLength: 0)
+        Button(
+          local ? "Show all" : "Focus",
+          systemImage: local ? "arrow.up.left.and.arrow.down.right" : "scope"
+        ) { withAnimation(motion) { local.toggle() } }.labelStyle(.iconOnly).frame(
+          width: 44, height: 44
+        ).disabled(
           related.isEmpty && !local)
       }.buttonBorderShape(.capsule)
     }.buttonStyle(.plain).padding(18).frame(maxWidth: 430).glassEffect(

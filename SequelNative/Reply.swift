@@ -121,6 +121,11 @@ enum Reply {
         ?? http.value(forHTTPHeaderField: "anthropic-ratelimit-requests-remaining")
       await report(metrics)
       for try await line in bytes.lines {
+        if (line.contains("reasoning_summary_text") || line.contains("thought"))
+          && metrics.acceptSummary(line, api: service.api)
+        {
+          await report(metrics)
+        }
         if line.contains("usage") {
           metrics.accept(line)
           await report(metrics)

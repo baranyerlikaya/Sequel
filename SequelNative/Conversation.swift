@@ -7,6 +7,7 @@ struct Conversation: View {
   @Binding var panel: Panel?
   var typing: FocusState<Bool>.Binding
 
+  @State private var systemRequest: ActionRequest?
   @State private var nearEnd = true
   @State private var speech = Dictation()
   @State private var snapshot = ""
@@ -50,10 +51,13 @@ struct Conversation: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .clipped()
-      composer
-        .frame(maxWidth: 728)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 8)
+      VStack(spacing: 0) {
+        ChatInsights(store: store)
+        composer
+      }
+      .frame(maxWidth: 720)
+      .padding(.horizontal, width == .compact ? 12 : 20)
+      .padding(.bottom, 8)
     }
     .background { Color.black.ignoresSafeArea() }
     .animation(motion, value: typing.wrappedValue)
@@ -72,6 +76,9 @@ struct Conversation: View {
       modelAvailable = SystemLanguageModel.default.isAvailable
     }
 
+    .sheet(item: $systemRequest) { request in
+      SystemActionView(request: request, store: store)
+    }
     .sequelSheet(item: $store.proposedJob) { item in
       JobEditor(store: store, item: item) { saved in
         AppSession.refresh(store.library.tasks)
@@ -119,7 +126,9 @@ struct Conversation: View {
     ViewThatFits(in: .vertical) {
       VStack(spacing: 20) {
         if store.current.members != nil {
-          Text("# " + store.current.title).font(.title.bold())
+          Label(store.current.title, systemImage: store.current.symbol ?? "number").font(
+            .title2.bold()
+          ).lineLimit(2).multilineTextAlignment(.center)
           if store.team.isEmpty {
             Button("Add agents") { panel = .participants }.buttonStyle(.glass)
           } else {
@@ -141,7 +150,8 @@ struct Conversation: View {
               .accessibilityHidden(true)
           }
           Text(store.temporary ? "Temporary chat" : "What can I help with?")
-            .font(.title.weight(.semibold)).multilineTextAlignment(.center)
+            .font(width == .compact ? .title2.weight(.semibold) : .title.weight(.semibold))
+            .multilineTextAlignment(.center)
           if store.temporary {
             Text("This chat won’t appear in history. A connected provider may retain messages.")
               .foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -161,15 +171,19 @@ struct Conversation: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: spacing <= 2 ? 16 : 26) {
           ForEach(store.visibleMessages) { item in
-            message(item)
-              .transition(reduced ? .identity : .arrival(user: item.fromUser))
+            if let request = store.pendingAction, request.message == item.id {
+              PermissionReview(
+                request: request, store: store, panel: $panel, systemRequest: $systemRequest
+              )
+              .id(request.id).transition(reduced ? .identity : .arrival())
+            } else {
+              message(item)
+                .transition(reduced ? .identity : .arrival(user: item.fromUser))
+            }
           }
           if store.ticket != nil {
             Label("Processing on OpenAI · Safe to close", systemImage: "cloud").font(.caption)
               .foregroundStyle(.secondary)
-          }
-          if let request = store.pendingAction {
-            PermissionReview(request: request, store: store, panel: $panel)
           }
           if !store.busy
             && ((store.current.members == nil && store.current.messages.last?.fromUser == true)
@@ -187,7 +201,7 @@ struct Conversation: View {
         )
         .animation(reduced ? nil : .easeOut(duration: 0.24), value: store.busy)
         .frame(maxWidth: 720, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, width == .compact ? 12 : 20)
         .frame(maxWidth: .infinity)
       }
       .scrollDismissesKeyboard(.interactively)
@@ -199,6 +213,11 @@ struct Conversation: View {
       }
       .onChange(of: store.current.messages.count) { _, _ in
         if (nearEnd && follow) || store.current.messages.last?.fromUser == true {
+          withAnimation(motion) { reader.scrollTo("end", anchor: .bottom) }
+        }
+      }
+      .onChange(of: store.pendingAction?.id) { _, next in
+        if next != nil && nearEnd {
           withAnimation(motion) { reader.scrollTo("end", anchor: .bottom) }
         }
       }
@@ -231,6 +250,9 @@ struct Conversation: View {
           }
         }
       }
+      if let summary = item.report?.summary, !summary.isEmpty {
+        SummaryDisclosure(summary: summary, live: store.busy && item.id == store.responseID)
+      }
       Group {
         if item.fromUser {
           VStack(alignment: .trailing, spacing: 6) {
@@ -243,9 +265,13 @@ struct Conversation: View {
                 .padding(.horizontal, 16).padding(.vertical, 11)
                 .background(Color(white: 0.14), in: .rect(cornerRadius: 22))
             }
-          }.padding(.leading, 44)
+          }.padding(.leading, width == .compact ? 26 : 44)
         } else if store.busy && item.id == store.responseID && item.text.isEmpty {
-          ThinkingIndicator(reduced: reduced).transition(.opacity)
+          ThinkingIndicator(
+            reduced: reduced,
+            status: item.report?.summary != nil
+              ? "Summarizing" : store.ticket != nil ? "Processing" : "Waiting for reply"
+          ).transition(.opacity)
         } else {
           if RichAnswer.needsLayout(item.text) {
             RichAnswer(
@@ -314,20 +340,20 @@ struct Conversation: View {
   }
 
   private var composer: some View {
-    HStack(alignment: .bottom, spacing: 9) {
+    HStack(alignment: .bottom, spacing: 8) {
       Button {
         speech.stop()
         typing.wrappedValue = false
         panel = .attachments
       } label: {
         Label("Add", systemImage: "plus").font(.title3).labelStyle(.iconOnly)
-          .frame(width: 50, height: 50).contentShape(Rectangle())
+          .frame(width: 52, height: 52).contentShape(Rectangle())
       }
       .accessibilityIdentifier("chat.attachments")
       .background {
         Circle().fill(.clear).glassEffect(.regular, in: .circle).allowsHitTesting(false)
       }
-      .padding(.bottom, 2)
+      .padding(.bottom, 1)
       VStack(alignment: .leading, spacing: 0) {
         if let data = store.photo, let image = UIImage(data: data) {
           Button {
@@ -340,7 +366,7 @@ struct Conversation: View {
             "Remove photo"
           ).padding(.top, 12).padding(.leading, 14)
         }
-        HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .bottom, spacing: 0) {
           let hint =
             speech.listening
             ? "Listening…"
@@ -351,7 +377,7 @@ struct Conversation: View {
             if store.canSend && !store.busy && !speech.listening { performAction() }
           }
           if !store.busy && !speech.listening && !store.draft.isEmpty
-            && (width == .regular || store.current.members == nil)
+            && width == .regular
           {
             Button {
               typing.wrappedValue = false
@@ -436,65 +462,5 @@ private struct ReplyControlStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.frame(width: 44, height: 44).contentShape(Rectangle())
       .opacity(configuration.isPressed ? 0.45 : 1)
-  }
-}
-
-private struct PermissionReview: View {
-  let request: ActionRequest
-  let store: Workspace
-  @Binding var panel: Panel?
-  @State private var review = false
-  var body: some View {
-    Button("Review request", systemImage: "hand.raised") { review = true }
-      .buttonStyle(.glass)
-      .sequelSheet(isPresented: $review) {
-        NavigationStack {
-          Form {
-            Section("Requested by") {
-              Text(request.agent.name)
-              Text(store.current.title)
-            }
-            Section("One action") {
-              Text(request.label).font(.headline)
-              if !request.name.isEmpty { Text(verbatim: request.name) }
-              if !request.text.isEmpty { Text(verbatim: request.text) }
-              if request.payload.action == .createChannel { Text("Lead · " + request.agent.name) }
-              if request.payload.action == .createAgent {
-                Text("Uses the requesting agent’s primary model.")
-              }
-              if request.payload.action == .deleteChat {
-                Text("Deletes this chat on paired devices too.").foregroundStyle(.red)
-              }
-            }
-            Button("Allow once", role: request.payload.action == .deleteChat ? .destructive : nil) {
-              review = false
-              store.approve(request) { kind in
-                switch kind {
-                case .openAccounts: panel = .accounts
-                case .openDraft: panel = .draft
-                case .openAgents: panel = .agents
-                case .openLibrary: panel = .library
-                case .openGraph: panel = .graph
-                case .openSchedule: panel = .schedule
-                case .openSettings: panel = .settings
-                case .openProviders: panel = .providers
-                case .openUsage: panel = .usage
-                case .openDiagnostics: panel = .diagnostics
-                case .openSync: panel = .sync
-                case .openMCP: panel = .tools
-                case .attachFile: panel = .attachments
-                case .editChannel: if store.current.members != nil { panel = .participants }
-                case .requestHistory: store.askForHistory = true
-                default: break
-                }
-              }
-            }.disabled(store.busy)
-            Button("Deny", role: .cancel) {
-              review = false
-              store.pendingAction = nil
-            }
-          }.navigationTitle("Agent permission").navigationBarTitleDisplayMode(.inline)
-        }
-      }
   }
 }

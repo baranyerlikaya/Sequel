@@ -427,7 +427,11 @@ struct DefaultAgents: View {
           dismiss()
         } label: {
           HStack {
-            Label("Sequel · On device", systemImage: "iphone")
+            Image(systemName: "iphone").frame(width: 36, height: 36)
+            VStack(alignment: .leading, spacing: 3) {
+              Text("Sequel")
+              Text("On device").font(.caption).foregroundStyle(.secondary)
+            }
             Spacer()
             if store.defaultAgent == nil { Image(systemName: "checkmark") }
           }

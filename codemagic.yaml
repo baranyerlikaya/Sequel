@@ -49,7 +49,21 @@ workflows:
         script: |
           set -euo pipefail
           xcode-project build-ipa --project Sequel.xcodeproj --scheme Sequel \
-            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((13 + PROJECT_BUILD_NUMBER))"
+            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((14 + PROJECT_BUILD_NUMBER))"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+
+  sequel-layout:
+    name: Sequel - iPhone and iPad layout captures
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: Capture chat, keyboard, channel permissions and navigation
+        script: |
+          set -euo pipefail
+          bash NativeTests/capture.sh "$CM_BUILD_DIR/build/layout"
+    artifacts:
+      - build/layout/*.png

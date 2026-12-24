@@ -205,6 +205,38 @@ struct Checks {
       store.send()
       precondition(!store.busy && store.error != nil)
       store.error = nil
+      let source = store.current
+      var privateChat = Chat(
+        title: "Archive", messages: [Message(text: "private note", fromUser: true)],
+        members: [first.id])
+      store.save(privateChat)
+      let list = ActionRequest(
+        #"{"action":"listChannels"}"#, source: source.id, message: source.messages.last!.id,
+        agent: second)!
+      let directory = store.inspection(list)!
+      precondition(
+        directory.preview.contains("Archive") && !directory.preview.contains("private note"))
+      let inspect = ActionRequest(
+        #"{"action":"inspectChannel","name":"Archive"}"#, source: source.id,
+        message: source.messages.last!.id, agent: second)!
+      let snapshot = store.inspection(inspect)!
+      precondition(snapshot.preview.contains("private note"))
+      store.pendingAction = inspect
+      let calls = Reply.destinations.count
+      store.approve(inspect) { _ in preconditionFailure() }
+      precondition(!store.busy && Reply.destinations.count == calls)
+      privateChat.append(Message(text: "changed", fromUser: true))
+      store.save(privateChat)
+      store.approve(inspect, reviewed: snapshot) { _ in preconditionFailure() }
+      precondition(!store.busy && Reply.destinations.count == calls)
+      store.error = nil
+      store.approve(inspect, reviewed: store.inspection(inspect)) { _ in preconditionFailure() }
+      while store.busy { await Task.yield() }
+      precondition(
+        Reply.destinations.count == calls + 1 && Reply.lastPrompt.contains("private note"))
+      precondition(!store.current.transcript.contains("private note") && store.pendingAction == nil)
+      store.delete(privateChat)
+      store.save(source)
       store.draft = "Focus on launch timing"
       store.send()
       while store.busy { await Task.yield() }

@@ -136,8 +136,20 @@ extension Workspace {
               pendingAction = action
               visible = "Permission requested · " + action.label + " " + action.name
             }
+            var report = TokenReport(model: ticket.model)
+            if let data = try? JSONSerialization.data(withJSONObject: result) {
+              report.accept("data: " + String(decoding: data, as: UTF8.self))
+            }
+            let summaries = items.filter { $0["type"] as? String == "reasoning" }.flatMap {
+              $0["summary"] as? [[String: Any]] ?? []
+            }.compactMap { $0["text"] as? String }
+            if !summaries.isEmpty {
+              report.summary = String(summaries.joined(separator: "\n").prefix(24000))
+            }
             chat.append(
-              Message(id: ticket.id, text: visible, fromUser: false, agent: ticket.author))
+              Message(
+                id: ticket.id, text: visible, fromUser: false, agent: ticket.author, report: report)
+            )
             save(chat)
             guard chats.contains(chat) else { continue }
           }

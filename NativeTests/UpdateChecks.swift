@@ -45,6 +45,44 @@ enum UpdateChecks {
 
   static func protocols() throws {
     typealias Object = [String: Any]
+    func requestBody(_ api: ProviderAPI, _ model: String, _ effort: ThinkingEffort) throws -> Object
+    {
+      var service = Connection(endpoint: "https://provider.test/v1", model: model, api: api)
+      service.requestedEffort = effort
+      return try JSONSerialization.jsonObject(
+        with: service.body(for: [Message(text: "Test", fromUser: true)])) as! Object
+    }
+    let responses = try requestBody(.responses, "gpt-5", .high)
+    let options = responses["reasoning"] as! [String: String]
+    precondition(options["summary"] == "auto" && options["effort"] == "high")
+    let chat = try requestBody(.chat, "o3", .low)
+    precondition(chat["reasoning_effort"] as? String == "low")
+    let gemini = try requestBody(.gemini, "gemini-2.5-pro", .medium)
+    let generation = gemini["generationConfig"] as! Object
+    let thought = generation["thinkingConfig"] as! Object
+    precondition(
+      thought["thinkingBudget"] as? Int == 4096 && thought["includeThoughts"] as? Bool == true)
+    let claude = try requestBody(.claude, "claude-sonnet-4-6", .medium)
+    precondition((claude["output_config"] as? Object)?["effort"] as? String == "medium")
+    let standard = try requestBody(.chat, "regular", .auto)
+    precondition(standard["reasoning_effort"] == nil)
+    var report = TokenReport()
+    let summary = #"data: {"type":"response.reasoning_summary_text.delta","delta":"Summary"}"#
+    precondition(report.acceptSummary(summary, api: .responses))
+    let token = try Connection.token(summary, api: .responses)
+    precondition(token == "")
+    precondition(
+      !report.acceptSummary(
+        #"data: {"type":"response.reasoning_text.delta","delta":"ignore"}"#, api: .responses))
+    precondition(
+      report.acceptSummary(
+        #"data: {"candidates":[{"content":{"parts":[{"thought":true,"text":" only"},{"text":"answer"}]}}]}"#,
+        api: .gemini))
+    report.accept(
+      #"data: {"response":{"usage":{"input_tokens":300,"output_tokens":120,"output_tokens_details":{"reasoning_tokens":40}}}}"#
+    )
+    precondition(
+      report.summary == "Summary only" && report.input == 300 && report.reasoningTokens == 40)
     let image = Message(text: "Read this", fromUser: true, photo: Data([1, 2]))
     let agent = Agent(name: "Test", instructions: "Help")
     for api in ProviderAPI.allCases {
