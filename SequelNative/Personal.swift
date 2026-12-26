@@ -194,7 +194,7 @@ struct TokenReport: Equatable, Codable {
   }
 }
 
-struct UsageEntry: Identifiable, Codable {
+struct UsageEntry: Identifiable, Codable, Equatable {
   var id = UUID()
   var date = Date()
   var provider: String
@@ -464,6 +464,16 @@ struct PendingReply: Codable, Identifiable {
 }
 
 enum ComposerEditing {
+  enum ReturnAction { case line, send, ignore }
+  static func route(
+    shift: Bool, command: Bool, other: Bool, focused: Bool, composing: Bool,
+    returnSends: Bool
+  ) -> ReturnAction {
+    guard focused, !composing, !other else { return .ignore }
+    if shift { return .line }
+    return command || returnSends ? .send : .line
+  }
+
   static func insertLine(_ value: inout String, at selection: Range<String.Index>?) -> String.Index
   {
     let range = selection ?? value.endIndex..<value.endIndex

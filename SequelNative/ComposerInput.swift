@@ -7,6 +7,7 @@ struct ComposerInput: View {
   let enabled: Bool
   let submit: () -> Void
 
+  @AppStorage("returnSends") private var returnSends = true
   @State private var selection: TextSelection?
 
   private func insertLine() {
@@ -24,22 +25,28 @@ struct ComposerInput: View {
       .textFieldStyle(.plain)
       .lineLimit(1...6)
       .focused(focus)
-      .submitLabel(.send)
-      .onSubmit(submit)
-      .onKeyPress(keys: [.return], phases: .down) { key in
-        guard enabled, focus.wrappedValue else { return .ignored }
-        let modifiers = key.modifiers.intersection([.shift, .command, .control, .option])
-        if modifiers == .shift {
-          insertLine()
-          return .handled
-        }
-        guard modifiers.isEmpty else { return .ignored }
-        submit()
+      // Software Return, paste, dictation and IME commits are text edits. They
+      // must never be interpreted as a send by an independent onSubmit handler.
+      .submitScope()
+      .onKeyPress(.escape) {
+        guard focus.wrappedValue else { return .ignored }
+        focus.wrappedValue = false
         return .handled
       }
       .background {
         if enabled && focus.wrappedValue {
-          LineShortcut(insert: insertLine).allowsHitTesting(false)
+          ComposerKeys { flags, composing in
+            let action = ComposerEditing.route(
+              shift: flags.contains(.shift), command: flags.contains(.command),
+              other: !flags.intersection([.control, .alternate]).isEmpty,
+              focused: enabled && focus.wrappedValue, composing: composing, returnSends: returnSends
+            )
+            switch action {
+            case .send: submit()
+            case .line: insertLine()
+            case .ignore: break
+            }
+          }.allowsHitTesting(false)
         }
       }
       .padding(.leading, 17)
@@ -52,18 +59,23 @@ struct ComposerInput: View {
   }
 }
 
-// The iPad text system can consume modified Return before SwiftUI's onKeyPress.
-// Install a priority shortcut only on the focused composer's hosting controller.
-// The native TextField keeps ownership of focus, input, and clipboard operations.
-private struct LineShortcut: UIViewRepresentable {
-  let insert: () -> Void
+// Install one hardware Return dispatcher only while the composer has focus.
+// The system field owns the keyboard, input method, scrolling and selection.
+private struct ComposerKeys: UIViewRepresentable {
+  let perform: (UIKeyModifierFlags, Bool) -> Void
   final class Anchor: UIView {
     weak var owner: UIViewController?
     static let active = NSMapTable<UIViewController, Anchor>.weakToWeakObjects()
-    var insert: (() -> Void)?
-    let command = UIKeyCommand(
-      input: "\r", modifierFlags: .shift,
-      action: #selector(UIViewController.sequelInsertLine(_:)))
+    var perform: ((UIKeyModifierFlags, Bool) -> Void)?
+    let shortcuts: [UIKeyCommand] = [UIKeyModifierFlags(), .shift, .command].map { flags in
+      let key = UIKeyCommand(
+        input: "\r", modifierFlags: flags,
+        action: #selector(UIViewController.sequelComposerReturn(_:)))
+      key.wantsPriorityOverSystemBehavior = true
+      key.allowsAutomaticMirroring = false
+      return key
+    }
+
     override func didMoveToWindow() {
       super.didMoveToWindow()
       detach()
@@ -71,10 +83,9 @@ private struct LineShortcut: UIViewRepresentable {
       var responder = next
       while let current = responder {
         if let controller = current as? UIViewController {
-          command.wantsPriorityOverSystemBehavior = true
           owner = controller
           Self.active.setObject(self, forKey: controller)
-          controller.addKeyCommand(command)
+          for key in shortcuts { controller.addKeyCommand(key) }
           return
         }
         responder = current.next
@@ -84,20 +95,33 @@ private struct LineShortcut: UIViewRepresentable {
       if let owner, Self.active.object(forKey: owner) === self {
         Self.active.removeObject(forKey: owner)
       }
-      owner?.removeKeyCommand(command)
+      for key in shortcuts { owner?.removeKeyCommand(key) }
       owner = nil
     }
   }
   func makeUIView(context: Context) -> Anchor { Anchor() }
-  func updateUIView(_ view: Anchor, context: Context) { view.insert = insert }
+  func updateUIView(_ view: Anchor, context: Context) { view.perform = perform }
   static func dismantleUIView(_ view: Anchor, coordinator: ()) {
     view.detach()
-    view.insert = nil
+    view.perform = nil
   }
 }
 
 extension UIViewController {
-  @objc fileprivate func sequelInsertLine(_ command: UIKeyCommand) {
-    LineShortcut.Anchor.active.object(forKey: self)?.insert?()
+  @objc fileprivate func sequelComposerReturn(_ command: UIKeyCommand) {
+    guard let anchor = ComposerKeys.Anchor.active.object(forKey: self),
+      anchor.window?.isKeyWindow == true, presentedViewController == nil
+    else { return }
+    func input(in root: UIView) -> (any UITextInput)? {
+      if root.isFirstResponder { return root as? any UITextInput }
+      for child in root.subviews {
+        if let field = input(in: child) { return field }
+      }
+      return nil
+    }
+    guard let field = input(in: view) else { return }
+    let composing = field.markedTextRange != nil
+    if composing { field.unmarkText() }
+    anchor.perform?(command.modifierFlags, composing)
   }
 }

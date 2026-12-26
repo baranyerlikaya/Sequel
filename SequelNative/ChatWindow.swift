@@ -134,7 +134,9 @@ struct ChatWindow: View {
     }
     .navigationSplitViewStyle(.balanced)
     .animation(reduced ? nil : .smooth(duration: 0.24), value: page)
-    .onChange(of: store.current.id) { _, _ in showConversation() }
+    .onChange(of: store.current.id) { _, _ in
+      if page != nil || compactColumn != .detail { showConversation() }
+    }
     #if SWIFT_PACKAGE
       .onChange(of: phoneWidth) { _, narrow in
         typing = false

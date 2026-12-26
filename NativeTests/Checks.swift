@@ -84,24 +84,7 @@ struct Checks {
       precondition(!store.historyAllowed)
       store.open()
       store.delete(other)
-      var left = ChatSnapshot()
-      left.capture([other], author: "left")
-      var right = left
-      var a = other
-      var b = other
-      a.append(Message(text: "A", fromUser: true))
-      b.append(Message(text: "B", fromUser: true))
-      left.capture([a], author: "left")
-      right.capture([b], author: "right")
-      let before = right
-      right.merge(left)
-      left.merge(before)
-      precondition(left == right && left.items.count == 2)
-      left.merge(before)
-      precondition(left == right)
-      left.capture([], author: "left")
-      right.merge(left)
-      precondition(right.items.values.allSatisfy { $0.value == nil })
+      try CloudChecks.run(in: folder)
       let issue = ProviderIssue.server(
         401, Data(#"{"error":{"code":"invalid_api_key","message":"secret abc123"}}"#.utf8),
         "Generation")

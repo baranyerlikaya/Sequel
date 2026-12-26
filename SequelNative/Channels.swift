@@ -92,6 +92,7 @@ struct AgentEditor: View {
   @State private var modelTarget: AgentModelTarget?
   let store: Workspace
   @State var agent: Agent
+  @FocusState private var writingInstructions: Bool
   var onSave: (Agent) -> Void = { _ in }
   @Environment(\.dismiss) private var dismiss
   @State private var error: String?
@@ -102,11 +103,15 @@ struct AgentEditor: View {
     Group {
       Form {
         AgentDesign(store: store, agent: $agent)
-        Section("Name") { TextField("Agent name", text: $agent.name).submitLabel(.done) }
+        Section("Name") {
+          TextField("Agent name", text: $agent.name).submitLabel(.next).onSubmit {
+            writingInstructions = true
+          }
+        }
         AgentModels(store: store, agent: $agent, selection: $modelTarget)
         Section {
           TextField("What should this agent do?", text: $agent.instructions, axis: .vertical)
-            .lineLimit(5...16)
+            .lineLimit(5...16).focused($writingInstructions)
         } header: {
           Text("Instructions")
         } footer: {

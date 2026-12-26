@@ -8,6 +8,9 @@ import Observation
 @Observable @MainActor
 final class Workspace {
   private let archive: Archive
+  private(set) var cloudRevision = 0
+  private(set) var cloudImport = 0
+  func graphChanged() { cloudRevision &+= 1 }
   var graphFile: URL { archive.folder.appendingPathComponent("graph.data") }
   private(set) var library = Library()
   private(set) var storageIssue: String?
@@ -170,6 +173,7 @@ final class Workspace {
     edit(&next)
     try Vault.write(next, to: libraryFile)
     library = next
+    cloudRevision &+= 1
   }
 
   @discardableResult func update(_ edit: (inout Library) -> Void) -> Bool {
@@ -185,6 +189,7 @@ final class Workspace {
   private func commit(_ next: ProviderLibrary) throws {
     try Vault.write(next, to: providersFile)
     providers = next
+    cloudRevision &+= 1
   }
 
   func configure(_ service: Connection, key: String, activate: Bool = true) throws {
@@ -262,6 +267,7 @@ final class Workspace {
     }
     try archive.writeAgents(next)
     agents = next
+    cloudRevision &+= 1
     return agent
   }
 
@@ -269,6 +275,7 @@ final class Workspace {
     let next = agents.filter { $0.id != agent.id }
     try archive.writeAgents(next)
     agents = next
+    cloudRevision &+= 1
     if library.defaultAgentID == agent.id { chooseDefault(nil) }
     // Preserve historical names, but no deleted instructions or live membership.
     for var chat in chats where chat.members?.contains(agent.id) == true {
@@ -413,6 +420,7 @@ final class Workspace {
     if temporary && current.id == chat.id { return }
     do {
       try archive.save(chat)
+      cloudRevision &+= 1
       chats.removeAll { $0.id == chat.id }
       if !chat.messages.isEmpty || chat.members != nil { chats.append(chat) }
       chats.sort { $0.updated > $1.updated }
@@ -879,6 +887,7 @@ extension Workspace {
           var doc = try GraphDocument.read(at: graphFile)
           doc.notes.insert(note, at: 0)
           try doc.save(to: graphFile)
+          cloudRevision &+= 1
         } else {
           try change { $0.snippets = [note] + ($0.snippets ?? []) }
         }
@@ -1007,5 +1016,131 @@ extension Workspace {
         save(current)
       } catch { if run == id { self.error = error.localizedDescription } }
     }
+  }
+}
+
+extension Workspace {
+  var syncFolder: URL { archive.folder }
+
+  func exportWorkspace() throws -> CloudWorkspace {
+    guard storageIssue == nil else { throw FeatureIssue.restricted }
+    var data = CloudWorkspace()
+    data.chats = chats
+    data.agents = agents
+    data.providers = providers.services
+    data.defaultAgentID = library.defaultAgentID
+    data.collections = library.collections
+    data.servers = library.servers
+    data.tasks = library.tasks.map { job in
+      var copy = job
+      copy.auto = false
+      return copy
+    }
+    data.cards = library.cards
+    data.limits = library.limits
+    data.usage = library.usage
+    data.diagnostics = library.diagnostics ?? []
+    data.snippets = library.snippets ?? []
+    data.graph = try GraphDocument.read(at: graphFile)
+    data.preferences = CloudWorkspace.preferences(in: defaults)
+    for key in data.accounts {
+      let value = try Keychain.read(key)
+      if !value.isEmpty { data.secrets[key] = value }
+    }
+    return data
+  }
+
+  // Called synchronously on the main actor, using a fresh export after the network read.
+  // The sync journal advances only after every write succeeds.
+  func importWorkspace(_ next: CloudWorkspace, replacing old: CloudWorkspace) throws {
+    guard next != old else { return }
+    try next.validate()
+    guard storageIssue == nil, !busy, pendingAction == nil else { throw FeatureIssue.restricted }
+    let byID = Dictionary(uniqueKeysWithValues: next.chats.map { ($0.id, $0) })
+    let previous = Dictionary(uniqueKeysWithValues: old.chats.map { ($0.id, $0) })
+    let removed = Set(previous.keys).subtracting(byID.keys)
+    for id in removed {
+      if id == current.id && (!draft.isEmpty || photo != nil)
+        || drafts[id]?.isEmpty == false || photos[id] != nil
+      {
+        throw CloudIssue.draft
+      }
+    }
+    for pending in library.pendingReplies ?? [] where previous[pending.chat] != byID[pending.chat] {
+      throw FeatureIssue.restricted
+    }
+
+    var updated = library
+    updated.collections = next.collections
+    updated.defaultAgentID = next.defaultAgentID
+    updated.servers = next.servers
+    updated.cards = next.cards
+    updated.limits = next.limits
+    updated.usage = next.usage
+    updated.diagnostics = next.diagnostics
+    updated.snippets = next.snippets
+    updated.historyGrants?.subtract(removed)
+    updated.tasks = next.tasks.map { incoming in
+      // Sync results and schedules everywhere. An imported or changed job
+      // must not inherit unattended execution on a different device.
+      guard let existing = library.tasks.first(where: { $0.id == incoming.id }),
+        existing.auto, old.tasks.contains(incoming),
+        old.agents.first(where: { $0.id == incoming.agentID })
+          == next.agents.first(where: { $0.id == incoming.agentID }),
+        old.providers.first(where: { $0.id == incoming.service })
+          == next.providers.first(where: { $0.id == incoming.service }),
+        old.servers.first(where: { $0.id == incoming.serverID })
+          == next.servers.first(where: { $0.id == incoming.serverID })
+      else { return incoming }
+      return existing
+    }
+
+    for chat in next.chats where previous[chat.id] != chat { try archive.save(chat) }
+    if old.agents != next.agents { try archive.writeAgents(next.agents) }
+    if old.graph != next.graph { try next.graph.save(to: graphFile) }
+    let oldAccounts = old.accounts
+    let newAccounts = next.accounts
+    for account in newAccounts.union(oldAccounts)
+    where old.secrets[account] != next.secrets[account] {
+      try Keychain.save(next.secrets[account] ?? "", for: account)
+    }
+    for service in old.providers
+    where service.subscription != nil
+      && !next.providers.contains(where: {
+        $0.account == service.account && $0.subscription != nil
+      }) && !newAccounts.contains(service.account)
+    {
+      try Keychain.save("", for: service.account)
+    }
+    if old.providers != next.providers { try commit(ProviderLibrary(services: next.providers)) }
+    try Vault.write(updated, to: libraryFile)
+    for id in removed {
+      try archive.save(Chat(id: id))
+      drafts[id] = nil
+      photos[id] = nil
+    }
+    for key in CloudWorkspace.switches + Array(CloudWorkspace.scales.keys)
+    where old.preferences[key] != next.preferences[key] {
+      if let value = next.preferences[key] {
+        if CloudWorkspace.switches.contains(key) {
+          defaults.set(value != 0, forKey: key)
+        } else {
+          defaults.set(value, forKey: key)
+        }
+      } else {
+        defaults.removeObject(forKey: key)
+      }
+    }
+    library = updated
+    agents = next.agents
+    chats = next.chats
+    if !temporary {
+      if let refreshed = byID[current.id] {
+        current = refreshed
+      } else if removed.contains(current.id) {
+        open()
+      }
+    }
+    cloudImport &+= 1
   }
 }

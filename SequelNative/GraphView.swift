@@ -157,6 +157,12 @@ struct GraphView: View {
       }
     }
     .sensoryFeedback(.selection, trigger: selected) { _, _ in haptics }
+    .onChange(of: store.cloudImport) { _, _ in
+      do {
+        doc = try GraphDocument.read(at: store.graphFile)
+        revision += 1
+      } catch { warning = error.localizedDescription }
+    }
     .onChange(of: tags) { _, _ in revision += 1 }
     .sequelSheet(item: $browser) { route in
       if route == .help {
@@ -245,6 +251,7 @@ struct GraphView: View {
   @discardableResult private func commit(_ next: GraphDocument) -> Bool {
     do {
       try next.save(to: store.graphFile)
+      store.graphChanged()
       doc = next
       revision += 1
       return true

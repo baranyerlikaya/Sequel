@@ -164,6 +164,7 @@ private struct LimitEditor: View {
   let scope: String
   let title: String
   @State var limit: Limits
+  @FocusState private var field: Int?
   @Environment(\.dismiss) private var dismiss
   var body: some View {
     NavigationStack {
@@ -171,11 +172,13 @@ private struct LimitEditor: View {
         Section {
           LabeledContent("Requests") {
             TextField("No limit", value: $limit.requests, format: .number).multilineTextAlignment(
-              .trailing)
+              .trailing
+            ).focused($field, equals: 1).submitLabel(.next).onSubmit { field = 2 }
           }
           LabeledContent("Tokens") {
             TextField("No limit", value: $limit.tokens, format: .number).multilineTextAlignment(
-              .trailing)
+              .trailing
+            ).focused($field, equals: 2).submitLabel(.done).onSubmit { field = nil }
           }
         } header: {
           Text(title)
@@ -187,6 +190,11 @@ private struct LimitEditor: View {
         .keyboardType(.numberPad)
       }.navigationTitle("Daily limits")
         .toolbar {
+          ToolbarItemGroup(placement: .keyboard) {
+            if field == 1 { Button("Next") { field = 2 } }
+            Spacer()
+            Button("Done") { field = nil }
+          }
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {
             Button("Save") {

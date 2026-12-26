@@ -30,6 +30,28 @@ enum PersonalChecks {
   }
 
   static func run() throws {
+    for send in [true, false] {
+      for shift in [true, false] {
+        for command in [true, false] {
+          for focused in [true, false] {
+            for marked in [true, false] {
+              for other in [true, false] {
+                let result = ComposerEditing.route(
+                  shift: shift, command: command, other: other, focused: focused, composing: marked,
+                  returnSends: send)
+                if marked || !focused || other {
+                  precondition(result == .ignore)
+                } else if shift || (!command && !send) {
+                  precondition(result == .line)
+                } else {
+                  precondition(result == .send)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
     var draftLine = "👩🏽‍💻silİkinci"
     let range = draftLine.range(of: "sil")!
     let insertion = ComposerEditing.insertLine(&draftLine, at: range)

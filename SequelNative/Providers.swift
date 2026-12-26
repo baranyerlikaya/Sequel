@@ -465,7 +465,7 @@ struct ProviderIssue: LocalizedError {
     }
   }
 }
-struct DiagnosticEntry: Identifiable, Codable {
+struct DiagnosticEntry: Identifiable, Codable, Equatable {
   var id = UUID()
   var time = Date()
   let provider: UUID

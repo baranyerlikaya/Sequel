@@ -17,7 +17,7 @@ struct GraphEdge: Hashable, Codable {
   func other(_ id: String) -> String { a == id ? b : a }
 }
 
-struct GraphDocument: Codable {
+struct GraphDocument: Codable, Equatable {
   var notes: [GraphNote] = []
   var links = Set<GraphEdge>()
   var positions: [String: CGPoint] = [:]

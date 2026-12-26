@@ -1,272 +1,202 @@
-import CryptoKit
+import CloudKit
 import SwiftUI
-
-private struct Pair: Codable, Equatable {
-  let folder: URL
-  let user: String
-  let password: String
-  let peer: Data
-  let generation: UUID
-}
-
-private enum SyncFailure: LocalizedError {
-  case invalid, oversized
-  case response(Int)
-  case storage
-  var errorDescription: String? {
-    switch self {
-    case .invalid: "Check the HTTPS folder and the other device’s public key."
-    case .oversized: "Sync snapshot exceeds 32 MB. No data was truncated."
-    case .response(let code): "WebDAV HTTP \(code). Check the existing folder and app password."
-    case .storage: "Could not update local chat storage."
-    }
-  }
-}
-
-private actor Exchange {
-  static let info = Data("Sequel.chat-sync.v1".utf8)
-  static let limit = 32 * 1024 * 1024
-  private let session: URLSession = {
-    let config = URLSessionConfiguration.ephemeral
-    config.requestCachePolicy = .reloadIgnoringLocalCacheData
-    config.timeoutIntervalForRequest = 25
-    config.httpShouldSetCookies = false
-    return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-  }()
-  func request(_ pair: Pair, from: Data, to: Data) -> URLRequest {
-    let name = SHA256.hash(data: from + to).map { String(format: "%02x", $0) }.joined()
-    var request = URLRequest(url: pair.folder.appendingPathComponent("sequel-" + name + ".bin"))
-    let credentials = Data((pair.user + ":" + pair.password).utf8).base64EncodedString()
-    request.setValue("Basic " + credentials, forHTTPHeaderField: "Authorization")
-    return request
-  }
-  func download(_ pair: Pair, etag: String?) async throws -> (ChatSnapshot?, String?) {
-    let key = try ProjectBox.identity()
-    var req = request(pair, from: pair.peer, to: key.publicKey.rawRepresentation)
-    if let etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-    let (url, response) = try await session.download(for: req)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let http = response as? HTTPURLResponse
-    let status = http?.statusCode ?? 0
-    if status == 404 { return (nil, nil) }
-    if status == 304 { return (nil, etag) }
-    guard status == 200 else { throw SyncFailure.response(status) }
-    let data = try Data(contentsOf: url, options: .mappedIfSafe)
-    guard data.count <= Self.limit else { throw SyncFailure.oversized }
-    let box = try JSONDecoder().decode(ProjectBox.Parcel.self, from: data)
-    guard box.sender == pair.peer else { throw SyncFailure.invalid }
-    var recipient = try HPKE.Recipient(
-      privateKey: key, ciphersuite: .Curve25519_SHA256_ChachaPoly,
-      info: Self.info, encapsulatedKey: box.encapsulated,
-      authenticatedBy: ProjectBox.PublicKey(rawRepresentation: pair.peer))
-    let snapshot = try JSONDecoder().decode(ChatSnapshot.self, from: recipient.open(box.contents))
-    for (id, entry) in snapshot.items {
-      guard entry.version.values.allSatisfy({ $0 >= 0 && $0 < Int.max / 2 }) else {
-        throw SyncFailure.invalid
-      }
-      if let chat = entry.value {
-        guard id == chat.id, chat.members == nil, !chat.messages.isEmpty else {
-          throw SyncFailure.invalid
-        }
-      }
-    }
-    return (snapshot, http?.value(forHTTPHeaderField: "ETag"))
-  }
-  func upload(_ snapshot: ChatSnapshot, pair: Pair) async throws {
-    let key = try ProjectBox.identity()
-    var sender = try HPKE.Sender(
-      recipientKey: ProjectBox.PublicKey(rawRepresentation: pair.peer),
-      ciphersuite: .Curve25519_SHA256_ChachaPoly, info: Self.info, authenticatedBy: key)
-    let plain = try JSONEncoder().encode(snapshot)
-    guard plain.count <= Self.limit else { throw SyncFailure.oversized }
-    let parcel = try ProjectBox.Parcel(
-      sender: key.publicKey.rawRepresentation,
-      encapsulated: sender.encapsulatedKey, contents: sender.seal(plain))
-    let body = try JSONEncoder().encode(parcel)
-    guard body.count <= Self.limit else { throw SyncFailure.oversized }
-    var req = request(pair, from: key.publicKey.rawRepresentation, to: pair.peer)
-    req.httpMethod = "PUT"
-    req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-    try Task.checkCancellation()
-    let (_, response) = try await session.upload(for: req, from: body)
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard [200, 201, 204].contains(status) else { throw SyncFailure.response(status) }
-  }
-}
 
 @Observable @MainActor final class DeviceSync {
   static let shared = DeviceSync()
-  private let account = "sequel.sync.pair.v1"
-  private let exchange = Exchange()
-  private var pair: Pair?
-  private var journalFile: URL?
-  private var journal: ChatSnapshot?
-  private var uploaded: ChatSnapshot?
-  private var etag: String?
-  private var working = false
-  private var operation: Task<Void, Never>?
-  var status = "Not paired"
-  var paired: Bool { pair != nil }
-  var peerCode: String { pair?.peer.base64EncodedString() ?? "" }
-  private init() {
-    if let saved = try? Keychain.read(account), let bytes = Data(base64Encoded: saved),
-      let savedPair = try? JSONDecoder().decode(Pair.self, from: bytes)
-    {
-      pair = savedPair
-      status = "Waiting for connection"
-    }
-  }
-  func connect(folder: String, user: String, password: String, code: String) throws {
-    guard let url = Connection(endpoint: folder).base, url.scheme == "https",
-      !user.isEmpty, !password.isEmpty, !user.contains(":"),
-      let peer = Data(base64Encoded: code.trimmingCharacters(in: .whitespacesAndNewlines)),
-      peer.count == 32, peer != (try ProjectBox.identity().publicKey.rawRepresentation)
-    else { throw SyncFailure.invalid }
-    _ = try ProjectBox.PublicKey(rawRepresentation: peer)
-    let next = Pair(folder: url, user: user, password: password, peer: peer, generation: UUID())
-    try Keychain.save(JSONEncoder().encode(next).base64EncodedString(), for: account)
-    pair = next
-    status = "Connecting…"
-  }
-  func disconnect() throws {
-    try Keychain.save("", for: account)
+  private(set) var enabled = UserDefaults.standard.bool(forKey: "cloud.enabled")
+  private(set) var status = ""
+  private(set) var working = false
+  private var requested = true
+  private var operation: Task<Void, Error>?
+  private var running = false
+  private init() {}
+
+  func setEnabled(_ value: Bool) {
+    enabled = value
+    UserDefaults.standard.set(value, forKey: "cloud.enabled")
     operation?.cancel()
-    pair = nil
-    if let journalFile { try? FileManager.default.removeItem(at: journalFile) }
-    journalFile = nil
-    journal = nil
-    uploaded = nil
-    etag = nil
-    status = "Not paired"
+    AppSession.refresh(AppSession.store.library.tasks)
+    status = ""
+    requested = true
   }
-  func run(_ store: Workspace) async {
-    while working {
-      do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+  func refresh() { requested = true }
+
+  #if !SWIFT_PACKAGE && !SEQUEL_UNSIGNED
+    private let exchange = CloudExchange()
+    private var journal: CloudJournal?
+    private var revision = -1
+    private var prefs = [String: Double]()
+    private var mayRecreate = false
+    func restoreMissing() {
+      mayRecreate = true
+      refresh()
     }
-    working = true
-    defer { working = false }
-    while !Task.isCancelled {
-      if let pair {
-        let task = Task { @MainActor in
-          do { try await self.round(store, pair) } catch {
-            if self.pair == pair && !Task.isCancelled { self.status = error.localizedDescription }
-          }
-        }
-        operation = task
-        await withTaskCancellationHandler {
-          await task.value
-        } onCancel: {
-          task.cancel()
-        }
+    private(set) var missing = false
+
+    private func ready(_ store: Workspace) -> Bool {
+      !store.busy && store.pendingAction == nil && ScheduleRunner.shared.running.isEmpty
+        && store.storageIssue == nil
+    }
+
+    private func sync(_ store: Workspace) async throws {
+      let file = store.syncFolder.appendingPathComponent("icloud-v1.data")
+      if journal == nil { journal = try await exchange.loadJournal(file) }
+      let owner = UserDefaults.standard.string(forKey: "cloud.owner")
+      let remote: CloudExchange.Remote
+      do { remote = try await exchange.fetch(since: journal, owner: owner) } catch CloudIssue
+        .missingRecord where mayRecreate
+      {
+        remote = try await exchange.fetch(since: nil, owner: owner)
       }
-      do { try await Task.sleep(for: .seconds(4)) } catch { return }
-    }
-  }
-  private func round(_ store: Workspace, _ config: Pair) async throws {
-    guard store.storageIssue == nil else { throw SyncFailure.storage }
-    let file = store.graphFile.deletingLastPathComponent().appendingPathComponent(
-      "sync-" + config.generation.uuidString + ".data")
-    journalFile = file
-    if journal == nil {
-      journal =
-        FileManager.default.fileExists(atPath: file.path)
-        ? try Vault.read(ChatSnapshot.self, from: file) : ChatSnapshot()
-    }
-    let (remote, tag) = try await exchange.download(config, etag: etag)
-    try Task.checkCancellation()
-    guard config == pair, !store.busy, var merged = journal else { return }
-    let author = try ProjectBox.identity().publicKey.rawRepresentation.base64EncodedString()
-    merged.capture(store.chats, author: author)
-    let local = merged
-    if let remote { merged.merge(remote) }
-    for (id, item) in merged.items where local.items[id] != item {
-      let old = store.chats.first { $0.id == id }
-      guard old?.members == nil else { continue }
-      if var chat = item.value {
-        chat.folderID = old?.folderID
-        chat.projectID = old?.projectID
-        store.save(chat)
-        guard store.chats.contains(chat) else { throw SyncFailure.storage }
-      } else if let old {
-        if store.current.id == id && (!store.draft.isEmpty || store.photo != nil) {
-          status = "Finish your draft to sync a deleted chat."
-          return
-        }
-        store.delete(old)
-        guard !store.chats.contains(where: { $0.id == id }) else { throw SyncFailure.storage }
-      }
-    }
-    if journal != merged {
-      try Vault.write(merged, to: file)
-      journal = merged
-    }
-    etag = tag
-    if uploaded != merged {
-      try await exchange.upload(merged, pair: config)
       try Task.checkCancellation()
-      guard config == pair else { return }
-      uploaded = merged
+      mayRecreate = false
+      missing = false
+      guard ready(store) else {
+        requested = true
+        return
+      }
+      UserDefaults.standard.set(remote.account, forKey: "cloud.owner")
+      let local = try store.exportWorkspace()
+      let original =
+        remote.journal == nil ? CloudWorkspace() : journal?.workspace ?? CloudWorkspace()
+      let merged = try local.merged(with: remote.workspace, since: original)
+      try store.importWorkspace(merged, replacing: local)
+      if merged.tasks != local.tasks { AppSession.refresh(store.library.tasks) }
+      let version = store.cloudRevision
+      // After applying incoming edits, a failed upload must still use the just-read
+      // server state as the next common ancestor.
+      if let received = remote.journal, received.tag != journal?.tag {
+        try await exchange.saveJournal(received, file: file)
+        journal = received
+      }
+      if remote.workspace != merged || remote.journal == nil {
+        try Task.checkCancellation()
+        let saved = try await exchange.upload(merged, replacing: remote)
+        try await exchange.saveJournal(saved, file: file)
+        journal = saved
+      }
+      revision = version
+      prefs = merged.preferences
+      status = "Last synced " + Date().formatted(date: .abbreviated, time: .standard)
     }
-    status = "Last checked " + Date().formatted(date: .omitted, time: .standard)
+  #endif
+
+  func run(_ store: Workspace, once: Bool = false) async {
+    #if !SWIFT_PACKAGE && !SEQUEL_UNSIGNED
+      if once && running { return }
+      while running {
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+      }
+      guard !Task.isCancelled else { return }
+      running = true
+      defer { running = false }
+      var next = Date.distantPast
+      var retry = Date.distantPast
+      while !Task.isCancelled {
+        if enabled && ready(store)
+          && (requested
+            || (Date() >= retry
+              && (Date() >= next || store.cloudRevision != revision
+                || CloudWorkspace.preferences(in: .standard) != prefs)))
+        {
+          requested = false
+          working = true
+          let task = Task { try await self.sync(store) }
+          operation = task
+          do {
+            try await withTaskCancellationHandler {
+              try await task.value
+            } onCancel: {
+              task.cancel()
+            }
+            next = Date().addingTimeInterval(12)
+            retry = Date().addingTimeInterval(2)
+          } catch {
+            if enabled && !task.isCancelled {
+              let cloud = error as? CKError
+              missing = (error as? CloudIssue) == .missingRecord
+              switch cloud?.code {
+              case .serverRecordChanged: status = "Merging changes from another device…"
+              case .networkFailure, .networkUnavailable:
+                status = "Offline. Sync will retry automatically."
+              case .quotaExceeded: status = "iCloud storage is full."
+              case .permissionFailure, .badContainer, .missingEntitlement:
+                status = "This build needs iCloud access. Check signing and the CloudKit container."
+              default: status = error.localizedDescription
+              }
+              retry = Date().addingTimeInterval(
+                cloud?.retryAfterSeconds ?? (cloud?.code == .serverRecordChanged ? 1 : 15))
+              next = retry
+            }
+          }
+          operation = nil
+          working = false
+        }
+        if once { return }
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+      }
+    #endif
   }
 }
 
 struct SyncSettings: View {
   private let sync = DeviceSync.shared
-  @State private var folder = ""
-  @State private var user = ""
-  @State private var password = ""
-  @State private var peer = ""
-  @State private var code = ""
-  @State private var failure = ""
   @State private var confirm = false
   var body: some View {
     Form {
-      Section("This device") {
-        Text(code).font(.caption.monospaced()).textSelection(.enabled)
-        Button("Copy public key") { UIPasteboard.general.string = code }
-        Text(sync.status).foregroundStyle(.secondary)
-        if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
-      }
-      if sync.paired {
-        Section("Paired device") {
-          Text(sync.peerCode).font(.caption.monospaced())
-          Button("Disconnect", role: .destructive) {
-            do { try sync.disconnect() } catch { failure = error.localizedDescription }
+      #if SWIFT_PACKAGE || SEQUEL_UNSIGNED
+        Section {
+          Label(
+            "iCloud requires a signed Sequel build with CloudKit enabled.",
+            systemImage: "icloud.slash")
+        }
+      #else
+        Section {
+          Toggle(
+            isOn: Binding(
+              get: { sync.enabled },
+              set: { on in
+                if on { confirm = true } else { sync.setEnabled(false) }
+              })
+          ) { Label("Sync this device", systemImage: "icloud") }
+          if sync.enabled {
+            if sync.working {
+              ProgressView("Syncing…")
+            } else {
+              Text(sync.status.isEmpty ? "Waiting to sync" : sync.status).foregroundStyle(
+                .secondary)
+            }
+            if sync.missing {
+              Button("Restore iCloud from this device") { sync.restoreMissing() }
+            } else {
+              Button("Sync now") { sync.refresh() }.disabled(sync.working)
+            }
           }
+        } footer: {
           Text(
-            "Stops transfers here. Disconnect the other device as well to stop its uploads. Existing copies remain."
+            "Use the same Apple Account with iCloud Keychain enabled. Sequel syncs while open and when iOS allows background refresh on an unlocked device. Turning sync off keeps existing copies."
           )
         }
-      } else {
-        Section("Private WebDAV folder") {
-          TextField("https://server/folder/", text: $folder).keyboardType(.URL)
-          TextField("Username", text: $user)
-          SecureField("App password", text: $password)
-          TextField("Other device’s public key", text: $peer)
+        Section("Encrypted in iCloud") {
+          Label("Chats, photos and channels", systemImage: "bubble.left.and.bubble.right")
+          Label("Projects, folders, notes and graph", systemImage: "folder")
+          Label("Agents, providers, API keys and MCP servers", systemImage: "person.2")
+          Label("Jobs, usage, limits and preferences", systemImage: "slider.horizontal.3")
+        }
+        Section("On this device") {
           Text(
-            "Set up both devices with the same folder. Verify both keys in person. Saved personal chats and photos sync while Sequel is open and unlocked. Deletions sync too. Channels, temporary chats, permissions, and provider credentials stay local."
+            "Drafts, temporary chats, sign-in sessions, permissions, privacy settings and automatic run approvals stay here. Sign in again for subscription accounts."
           )
-          Button("Pair devices") { confirm = true }.disabled(code.isEmpty)
-        }.autocorrectionDisabled().textInputAutocapitalization(.never)
-      }
-    }.navigationTitle("Device sync")
-      .onAppear {
-        do {
-          code = try ProjectBox.identity().publicKey.rawRepresentation.base64EncodedString()
-        } catch { failure = error.localizedDescription }
-      }
-      .alert("Share saved chats with this device?", isPresented: $confirm) {
+        }
+      #endif
+    }.navigationTitle("iCloud Sync")
+      .alert("Merge with iCloud?", isPresented: $confirm) {
         Button("Cancel", role: .cancel) {}
-        Button("Pair and sync") {
-          do {
-            try sync.connect(folder: folder, user: user, password: password, code: peer)
-            password = ""
-            failure = ""
-          } catch { failure = error.localizedDescription }
-        }
+        Button("Enable sync") { sync.setEnabled(true) }
       } message: {
-        Text(peer)
+        Text(
+          "Includes saved chats, API keys and MCP tokens. Changes and deletions will sync across your enabled devices."
+        )
       }
   }
 }

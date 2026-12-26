@@ -183,7 +183,7 @@ struct DraftEditor: View {
           Button("Done") {
             speech.stop()
             finish()
-          }
+          }.keyboardShortcut(.escape, modifiers: [])
         }
         .onAppear { typing = true }.onDisappear { speech.stop() }
         .onChange(of: phase) { _, next in if next != .active { speech.stop() } }

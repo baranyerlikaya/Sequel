@@ -14,6 +14,28 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.12
+
+### iCloud Sync
+
+Use **Settings → iCloud Sync → Sync this device** on each device. Confirm the merge using the same Apple Account with iCloud Passwords & Keychain enabled. Check the last successful sync time or tap **Sync now**. Existing local data is included. The previous WebDAV service is no longer contacted. Download any remote-only changes using the old build before upgrading. Existing files on that server are left in place.
+
+Saved chats and attachments, channels, folders, projects, agents, avatars, default agent, models, provider profiles, API keys, MCP servers and tokens, snippets, graph notes and layout, jobs and their results, usage, diagnostics, limits and display and keyboard preferences sync. Sequel encrypts the workspace with AES-GCM on the device before placing it in the account’s private CloudKit database. The workspace encryption key travels separately through iCloud Keychain. Keep access to that key. Losing it can prevent decryption on new devices.
+
+Drafts, temporary chats, pending requests, sign-in sessions, history permissions, biometric lock, background response consent, automatic execution approval and private project-transfer keys stay on the device. Sign in again on each device for OAuth subscriptions. Jobs imported on another device require approval to run automatically. Enable automatic execution on one device only. Turning off sync keeps local and cloud copies.
+
+Sequel checks for changes about every 12 seconds while open, unlocked and idle, and after local changes. Background refresh depends on iOS scheduling, unlocked data and the app lock. Changes upload a complete encrypted snapshot split into 8 MiB assets. Large workspaces can use significant bandwidth and remain subject to CloudKit limits. A saved common ancestor distinguishes a new item from a deletion. Divergent conversations keep a conflict copy. Concurrent changes to the same non-chat item can favor the local edit. A pending deletion waits for an affected draft to be resolved.
+
+### Signing and release
+
+1. Enable iCloud with CloudKit on the app ID and associate **iCloud.app.sequel.nativechat**. For a different bundle identifier use its corresponding default container. Regenerate the development and distribution provisioning profiles, including those used by Codemagic. The widget needs no cloud entitlement.
+2. Build with the signed Xcode app target and **Sequel.entitlements**. On a development device enable sync and complete the first upload. In CloudKit Console verify the **SequelWorkspace** record type with **keyID** (String) and **parts** (List of Asset). Deploy the schema to Production before TestFlight or App Store distribution. Do not grant public database access.
+3. Check two signed devices in the same environment. Merge distinct local chats, edit a channel and verify photos and model settings, go offline and edit the same conversation on both, reconnect and check for a conflict copy. Verify deletions and disabled sync. Swift Playgrounds and the unsigned Codemagic build have local storage only.
+
+### Keyboard
+
+In **Settings → Hardware keyboard**, Return sends by default. Turn it off for multiline editing. Command+Return sends in either mode. Shift+Return always adds a line. The onscreen Return key adds a line. Escape dismisses the composer keyboard or closes the expanded editor. Test paste, selection replacement, emoji, IME candidates, Return on an empty or busy chat, switching chats and opening attachments. Only the focused composer should send. Check Next from the agent name and the keyboard controls in Daily limits.
+
 ## Sequel 2.11
 
 On a phone, swipe right from the left third of the message area to open History. Swipe left from the right third of History to return. The directions mirror in right-to-left layouts. The system back gesture still owns the outer edge. The composer stays outside the swipe area.
@@ -65,12 +87,6 @@ Use the toolbar to start a temporary chat. On a hardware keyboard, Return sends 
 **More → Use other chats** requests permission for the current chat on this device. Future requests can include up to three keyword-matched excerpts of 560 characters each plus titles. The selected model, agents and backup providers may receive them. Temporary sessions are excluded. **Revoke chat access** stops future lookups. It cannot retract previous requests.
 
 **Settings → Diagnostics** tests a provider with a short request that may incur charges. The latest 20 recorded reports use structured categories and omit raw response bodies, keys and prompts.
-
-### Pair two devices
-
-In **Settings → Device sync**, enter the same existing private HTTPS WebDAV folder on both devices, with credentials allowing GET and PUT. Use an app password. Exchange and verify the public keys in person and confirm on both devices. A prior project transfer does not grant sync permission.
-
-Sequel stores credentials in Keychain and sends authenticated HPKE-encrypted snapshots. While open and unlocked it checks approximately every four seconds and defers merging during a reply. Saved personal chats, photos and deletions sync. Conflicting edits can produce a separate copy. Folder and project assignments, channels, temporary chats, grants and provider accounts stay local. The encoded snapshot limit is 32 MiB. Disconnect on both devices to stop transfers. Disconnecting leaves existing server and chat copies in place.
 
 ### Local chat renderer
 
@@ -165,7 +181,7 @@ xcodebuild -project Sequel.xcodeproj -scheme Sequel -configuration Debug -destin
 The core checks use Foundation. Linux also exercises the workspace with a deterministic reply and in-memory credential doubles.
 
 ```sh
-swiftc SequelNative/Chat.swift SequelNative/Knowledge.swift SequelNative/Providers.swift SequelNative/Personal.swift SequelNative/Workspace.swift NativeTests/*.swift -o /tmp/sequel-checks
+swiftc SequelNative/Chat.swift SequelNative/Knowledge.swift SequelNative/Providers.swift SequelNative/Personal.swift SequelNative/CloudWorkspace.swift SequelNative/Workspace.swift NativeTests/*.swift -o /tmp/sequel-checks
 /tmp/sequel-checks
 ```
 

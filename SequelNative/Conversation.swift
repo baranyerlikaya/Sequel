@@ -74,7 +74,12 @@ struct Conversation: View {
     }
     .onChange(of: phase) { _, next in if next != .active { speech.stop() } }
     .onChange(of: active) { _, enabled in if !enabled { speech.stop() } }
-    .onChange(of: panel) { _, newPanel in if newPanel != nil { speech.stop() } }
+    .onChange(of: panel) { _, newPanel in
+      if newPanel != nil {
+        typing.wrappedValue = false
+        speech.stop()
+      }
+    }
     .task(id: phase) {
       guard phase == .active else { return }
       await Task.yield()
@@ -99,6 +104,7 @@ struct Conversation: View {
           doc.notes.insert(edited, at: 0)
           doc.links.insert(GraphEdge(edited.id.uuidString, store.current.id.uuidString))
           try doc.save(to: store.graphFile)
+          store.graphChanged()
           savedNotice = true
           graphNote = nil
         } catch { noteFailure = error.localizedDescription }
@@ -124,7 +130,10 @@ struct Conversation: View {
       }
     }
     .animation(motion, value: savedNotice)
-    .onDisappear { speech.stop() }
+    .onDisappear {
+      typing.wrappedValue = false
+      speech.stop()
+    }
   }
 
   private var welcome: some View {
@@ -391,7 +400,11 @@ struct Conversation: View {
           ComposerInput(
             text: $store.draft, focus: typing, placeholder: hint, enabled: !speech.listening
           ) {
-            if store.canSend && !store.busy && !speech.listening { performAction() }
+            if active && phase == .active && panel == nil && typing.wrappedValue && store.canSend
+              && !store.busy && !speech.listening
+            {
+              performAction()
+            }
           }
           .id(store.current.id)
           if !store.busy && !speech.listening && !store.draft.isEmpty
@@ -417,10 +430,6 @@ struct Conversation: View {
           .buttonStyle(.plain)
           .accessibilityIdentifier("chat.action")
           .accessibilityLabel(Text(actionTitle))
-          .keyboardShortcut(
-            store.canSend && !store.busy && !speech.listening
-              ? KeyboardShortcut(.return, modifiers: .command) : nil
-          )
           .disabled(store.current.members != nil && store.team.isEmpty)
         }
       }.frame(minHeight: 54)

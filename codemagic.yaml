@@ -13,7 +13,7 @@ workflows:
           xcodebuild -project Sequel.xcodeproj -scheme Sequel \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=SEQUEL_UNSIGNED build
       - name: Package unsigned IPAs with and without widgets
         script: |
           set -euo pipefail
@@ -49,7 +49,23 @@ workflows:
         script: |
           set -euo pipefail
           xcode-project build-ipa --project Sequel.xcodeproj --scheme Sequel \
-            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((15 + PROJECT_BUILD_NUMBER))"
+            --archive-flags="-configuration Release CURRENT_PROJECT_VERSION=$((16 + PROJECT_BUILD_NUMBER))"
+      - name: Verify signed iCloud access
+        script: |
+          set -euo pipefail
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          ipa=(build/ios/ipa/*.ipa)
+          unzip -q "${ipa[0]}" -d "$temp"
+          codesign -d --entitlements :- "$temp"/Payload/*.app > "$temp/entitlements.plist"
+          python3 - "$temp/entitlements.plist" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              signed = plistlib.load(f)
+          if ("CloudKit" not in signed.get("com.apple.developer.icloud-services", []) or
+              "iCloud.app.sequel.nativechat" not in signed.get("com.apple.developer.icloud-container-identifiers", [])):
+              sys.exit("Enable CloudKit for the Sequel app ID and regenerate the distribution profile.")
+          PY
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log

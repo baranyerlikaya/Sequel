@@ -7,6 +7,7 @@ struct SettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @AppStorage("chatScale") private var font = 1.0
   @AppStorage("spacing") private var spacing = 5.0
+  @AppStorage("returnSends") private var returnSends = true
   @AppStorage("follow") private var follow = true
   @AppStorage("touch") private var touch = true
   @AppStorage("calm") private var calm = false
@@ -27,7 +28,7 @@ struct SettingsView: View {
           Button {
             navigate(.sync)
           } label: {
-            Label("Device sync", systemImage: "arrow.triangle.2.circlepath")
+            Label("iCloud Sync", systemImage: "icloud")
           }
           Button {
             navigate(.providers)
@@ -88,6 +89,15 @@ struct SettingsView: View {
             Text("Relaxed").tag(8.0)
           }
           Toggle("Follow streaming replies", isOn: $follow)
+        }
+        Section {
+          Toggle("Return sends a message", isOn: $returnSends)
+        } header: {
+          Text("Hardware keyboard")
+        } footer: {
+          Text(
+            "Shift–Return adds a line. Command–Return sends. Escape dismisses the keyboard. On the onscreen keyboard, Return adds a line."
+          )
         }
         Section("Motion and feedback") {
           Toggle("Reduce animations", isOn: $calm)
