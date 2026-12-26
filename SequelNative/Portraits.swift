@@ -5,17 +5,21 @@ struct AgentAvatar: View {
   var style: AgentStyle
   var size: CGFloat = 42
   var speaking = false
+  var animateIdle = false
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("calm") private var calm = false
   @Environment(\.scenePhase) private var scene
   @State private var phase = Double.random(in: 0...3)
   private var face: Portrait { style.portrait ?? Portrait() }
   var body: some View {
+    let motion = OrbMotion(rawValue: style.motion) ?? .natural
     let paused =
-      scene != .active || reduced || calm || style.motion == "Still" || (size < 36 && !speaking)
+      scene != .active || reduced || calm || style.motion == "Still"
+      || (size < 36 && !speaking && !animateIdle)
     let image = face.photo.flatMap { UIImage(data: $0) }
     TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused)) { frame in
       let t = paused ? 0 : frame.date.timeIntervalSinceReferenceDate + phase
+      let pose = paused ? OrbMotion.Pose() : motion.pose(at: t)
       let sway = style.motion == "Float" ? 2.4 : 1.0
       let breath = sin(t * 1.9) * sway
       ZStack {
@@ -40,6 +44,9 @@ struct AgentAvatar: View {
             energy: paused ? 0 : style.motion == "Float" ? 1.5 : 0.8, speaking: speaking && !paused)
         }
       }.frame(width: size, height: size)
+        .scaleEffect(x: pose.width, y: pose.height)
+        .rotationEffect(.degrees(pose.angle))
+        .offset(x: size * pose.x, y: size * pose.y)
     }.frame(width: size, height: size).accessibilityHidden(true)
   }
 }
@@ -97,7 +104,48 @@ private struct OrbDrawing: View {
         context.stroke(
           eye, with: .color(Color(white: 0.035)),
           style: StrokeStyle(
-            lineWidth: before.width + (now.width - before.width) * mix, lineCap: .round))
+            lineWidth: before.width + (now.width - before.width) * mix,
+            lineCap: mood == .pixel ? .square : .round))
+        let ink = GraphicsContext.Shading.color(Color(white: 0.035))
+        let x = b[1].x
+        let y = b[1].y
+        if mood == .star {
+          context.fill(
+            Path(ellipseIn: CGRect(x: x - 8, y: y - 2.5, width: 16, height: 5)), with: ink)
+        }
+        if mood == .shy || mood == .sunny {
+          context.fill(
+            Path(ellipseIn: CGRect(x: x + side * 6 - 7, y: y + 8, width: 14, height: 7)),
+            with: .color(.red.opacity(0.38)))
+        }
+        if mood == .kitty {
+          for offset in [5.0, 11.0] {
+            var whisker = Path()
+            whisker.move(to: CGPoint(x: x + side * 6, y: y + offset))
+            whisker.addLine(to: CGPoint(x: x + side * 16, y: y + offset * 1.4 - 3))
+            context.stroke(whisker, with: ink, lineWidth: 2.6)
+          }
+        }
+      }
+      let y = 61 - now.lift * 1.6 - now.beat * 2
+      var mouth = Path()
+      switch mood {
+      case .giggle, .amazed:
+        let w = mood == .giggle ? 17.0 : 9.0
+        mouth.addEllipse(in: CGRect(x: 50 - w / 2, y: y - 2, width: w, height: 10 + now.beat * 6))
+        context.fill(mouth, with: .color(.black))
+      case .kitty, .sunny, .mellow, .pixel:
+        mouth.move(to: CGPoint(x: 42, y: y))
+        if mood == .kitty {
+          mouth.addQuadCurve(to: CGPoint(x: 50, y: y), control: CGPoint(x: 46, y: y + 7))
+          mouth.addQuadCurve(to: CGPoint(x: 58, y: y), control: CGPoint(x: 54, y: y + 7))
+        } else {
+          let curve = mood == .pixel ? 0.0 : 9 + now.beat * 4
+          mouth.addQuadCurve(to: CGPoint(x: 58, y: y), control: CGPoint(x: 50, y: y + curve))
+        }
+        context.stroke(
+          mouth, with: .color(.black), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+      default: break
       }
     }.onChange(of: mood) { old, _ in
       previous = old
@@ -117,7 +165,7 @@ struct AvatarPicker: View {
     _style = style
     _draft = State(initialValue: style.wrappedValue.portrait ?? Portrait())
     let m = style.wrappedValue.motion
-    _motion = State(initialValue: ["Still", "Float", "Natural"].contains(m) ? m : "Natural")
+    _motion = State(initialValue: (OrbMotion(rawValue: m) ?? .natural).rawValue)
   }
   var body: some View {
     NavigationStack {
@@ -127,6 +175,9 @@ struct AvatarPicker: View {
         )
         .frame(maxWidth: .infinity).padding(.top, 6)
         Form {
+          Picker("Motion", selection: $motion) {
+            ForEach(OrbMotion.allCases.map(\.rawValue), id: \.self) { Text($0) }
+          }.pickerStyle(.menu)
           if draft.photo == nil {
             Section {
               IconGrid(
@@ -134,9 +185,9 @@ struct AvatarPicker: View {
               if draft.symbol != nil { Button("Use animated face") { draft.symbol = nil } }
             }
             Section("Mood") {
-              LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 14) {
+              LazyVGrid(columns: [GridItem(.adaptive(minimum: 74))], spacing: 14) {
                 ForEach(OrbMood.allCases, id: \.self) { mood in
-                  let chosen = mood == draft.orbMood
+                  let chosen = draft.symbol == nil && mood == draft.orbMood
                   Button {
                     draft.symbol = nil
                     draft.mood = mood
@@ -180,9 +231,6 @@ struct AvatarPicker: View {
               }
             }
           }
-          Picker("Motion", selection: $motion) {
-            ForEach(["Natural", "Float", "Still"], id: \.self) { Text($0) }
-          }.pickerStyle(.segmented)
           Section {
             PhotosPicker(selection: $selected, matching: .images) {
               Label(draft.photo == nil ? "Choose photo" : "Replace photo", systemImage: "photo")

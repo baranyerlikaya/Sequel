@@ -39,7 +39,7 @@ footer{justify-content:center;gap:24px;flex-wrap:wrap;font-size:14px}
 <footer><a href="Sequel-iOS.zip" download>All screenshots ↓</a></footer>
 </main>
 <script>
-const screens={channel:'Channel',mention:'Mention',members:'Reply order',start:'New chat',agents:'Agents',editor:'New agent',history:'History'};
+const screens={channel:'Channel',calculus:'Calculus',permission:'Permission',mention:'Mention',members:'Channel lead',start:'New chat',agents:'Agents',editor:'New agent',history:'History'};
 const names=Object.keys(screens), tabs=document.querySelector('section'), devices=[...document.querySelectorAll('nav button')], shot=document.querySelector('img');
 let [device,page]=location.hash.slice(1).split('/');
 if(!devices.some(b=>b.textContent===device))device='iPhone';

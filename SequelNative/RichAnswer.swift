@@ -9,9 +9,16 @@ struct RichAnswer: View {
   @State private var height: CGFloat = 32
   @State private var failed = false
 
+  static func hasFormula(_ text: String) -> Bool {
+    text.range(
+      of: #"(?m)(?:\$[^$\n]+\$|\$\$|\\[\[(]|\\begin\{|^\s*\[\s*$|^\x60{3}(?:math|latex|tex))"#,
+      options: .regularExpression) != nil
+  }
+
   static func needsLayout(_ text: String) -> Bool {
     text.range(
-      of: #"(?m)(?:[$]|\\[\[(]|\x60|\||!\[|^\s*(?:#{1,6} |>|[-*+] |\d+\. |~~~))"#,
+      of:
+        #"(?m)(?:[$]|\\[\[(]|\\begin\{|^\s*\[\s*$|\x60|\||!\[|^\s*(?:#{1,6} |>|[-*+] |\d+\. |~~~))"#,
       options: .regularExpression) != nil
   }
 

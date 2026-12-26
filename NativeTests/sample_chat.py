@@ -32,3 +32,9 @@ chat = dict(id=uid(), title="Writing", pinned=False, updated=800000000,
             members=members, messages=messages)
 (folder / "agents.data").write_text(json.dumps(agents))
 (folder / (chat["id"] + ".json")).write_text(json.dumps(chat))
+
+calculus = dict(id=uid(), title="Calculus", pinned=False, updated=799999999,
+                messages=[dict(id=uid(), fromUser=True, text="Quick check on limits"),
+                          dict(id=uid(), fromUser=False,
+                               text=(Path(__file__).parent / "Renderer/calculus.md").read_text())])
+(folder / (calculus["id"] + ".json")).write_text(json.dumps(calculus))

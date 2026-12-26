@@ -144,7 +144,7 @@ struct Chat: Codable, Identifiable, Equatable {
   }
 
   func request(for agent: Agent?) -> Chat {
-    guard let agent else { return self }
+    guard let agent, messages.last?.fromUser == false else { return self }
     var context = self
     // Explicit handoff keeps sequential turns valid on chat completion servers.
     context.messages.append(

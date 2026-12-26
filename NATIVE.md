@@ -14,6 +14,16 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.11
+
+On a phone, swipe right from the left third of the message area to open History. Swipe left from the right third of History to return. The directions mirror in right-to-left layouts. The system back gesture still owns the outer edge. The composer stays outside the swipe area.
+
+New chat restores an unsent regular draft and its attachment in memory during this session. Entering a temporary conversation leaves that draft behind. Exiting discards temporary content.
+
+Shift+Return inserts a line at the hardware keyboard cursor or replaces a selection. Test with an emoji before the cursor, a nonempty selection and two consecutive Shift+Return presses. Verify that Return sends once, the plus button opens attachments, and Shift+Return in another editor never changes the chat. Repeat on a device with the keyboard connected and after detaching it.
+
+The renderer accepts display math directly after a paragraph, including `\[...\]`, `$$...$$`, aligned equations and fenced math. Wide equations scroll within the message. The **Calculus** scene in the simulator gallery uses the same fixture as the browser tests. Run `WEBKIT=1 node check.cjs` in NativeTests/Renderer with Playwright WebKit installed. Set `CALCULUS` to a PNG path to export the browser result.
+
 ## Sequel 2.10
 
 Tap the row above the composer to see the text token estimate, configured history window, daily limits and any token counts reported for the latest reply. The estimate uses UTF-8 length and excludes photos, retrieved excerpts and provider-specific overhead. It does not measure the model’s maximum token capacity.
@@ -121,7 +131,7 @@ Remote models receive the messages, instructions and attachments you send. Serve
 
 Open **Agents** in the sidebar. Create an agent with your own name and instructions. Assign a primary model and optional backups. Changing the default agent affects ordinary conversations. Channel leads use their own configurations.
 
-Tap the avatar to customize a two-eyed shape. Select one of six moods and eight colors, select a symbol or choose a photo and adjust its framing. Choose Natural, Float or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
+Tap the avatar to customize a two-eyed shape. Select one of 14 moods and 12 colors, select a symbol or choose a photo and adjust its framing. Choose Natural, Float, Orbit, Bounce, Rock, Nod, Pulse, Glide or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
 
 Tap **+** beside Channels to select members. Choose one lead. Only the lead responds, including on retry. Tap the channel name to change the lead or membership. The new lead and its configured providers can receive the existing channel history and attachments on the next request.
 

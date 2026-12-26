@@ -245,6 +245,14 @@ enum OrbMood: String, CaseIterable, Codable {
   case focused = "Focused"
   case sleepy = "Sleepy"
   case playful = "Playful"
+  case shy = "Shy"
+  case amazed = "Amazed"
+  case kitty = "Kitty"
+  case sunny = "Sunny"
+  case giggle = "Giggle"
+  case mellow = "Mellow"
+  case pixel = "Pixel"
+  case star = "Star"
 }
 
 enum OrbTint: String, CaseIterable, Codable {
@@ -256,6 +264,10 @@ enum OrbTint: String, CaseIterable, Codable {
   case honey = "Honey"
   case lime = "Lime"
   case mint = "Mint"
+  case pearl = "Pearl"
+  case smoke = "Smoke"
+  case lagoon = "Lagoon"
+  case coral = "Coral"
   var rgb: Int {
     switch self {
     case .silver: 0xE2E2E2
@@ -266,6 +278,10 @@ enum OrbTint: String, CaseIterable, Codable {
     case .honey: 0xFFD16F
     case .lime: 0xC4EB71
     case .mint: 0x71E6BD
+    case .pearl: 0xFFF9EC
+    case .smoke: 0x989CA6
+    case .lagoon: 0x56CFD8
+    case .coral: 0xFF8071
     }
   }
 }
@@ -282,6 +298,16 @@ struct OrbGeometry {
     let a = Double(index) * .pi / 48
     let base: Double
     switch mood {
+    case .shy: base = 42 - 3 * sin(3 * a)
+    case .amazed: base = 42 - 4 * cos(2 * a)
+    case .kitty:
+      let ear = abs(cos(a)) - 0.64
+      base = 41 + 3 * cos(2 * a) + (sin(a) < 0 ? 12 * exp(-65 * ear * ear) : 0)
+    case .sunny: base = 42 + 4 * cos(9 * a + lift * 0.4)
+    case .giggle: base = 42 + 3 * sin(4 * a + lift)
+    case .mellow: base = 41 + 4 * cos(2 * a) - 2 * cos(6 * a)
+    case .pixel: base = 42 / pow(pow(cos(a), 6) + pow(sin(a), 6), 1.0 / 6)
+    case .star: base = 40 - 7 * sin(5 * a)
     case .calm: base = 45
     case .happy: base = 42 + 3.4 * sin(3 * a)
     case .curious: base = 42 + 3.7 * cos(3 * a + 0.65)
@@ -311,6 +337,34 @@ struct OrbGeometry {
     var slope = 0.0
     var dy = 0.0
     switch mood {
+    case .shy:
+      h = 6
+      dy = 4
+    case .amazed:
+      h = 18 + beat * 3
+      dy = -5
+    case .kitty:
+      h = 9
+      dy = -3
+    case .sunny:
+      h = 4
+      dy = -4
+    case .giggle:
+      h = 0
+      w = 11
+      arc = -9
+      dy = -3
+    case .mellow:
+      h = 0
+      w = 13
+      arc = 3
+      slope = side * 3
+    case .pixel:
+      h = 10
+      dy = -2
+    case .star:
+      h = 12
+      dy = -2
     case .calm: break
     case .happy:
       h = 0
@@ -407,4 +461,68 @@ struct PendingReply: Codable, Identifiable {
   let author: Agent.Attribution
   let remote: String
   let date: Date
+}
+
+enum ComposerEditing {
+  static func insertLine(_ value: inout String, at selection: Range<String.Index>?) -> String.Index
+  {
+    let range = selection ?? value.endIndex..<value.endIndex
+    let offset = value.distance(from: value.startIndex, to: range.lowerBound)
+    value.replaceSubrange(range, with: "\n")
+    return value.index(value.startIndex, offsetBy: offset + 1, limitedBy: value.endIndex)
+      ?? value.endIndex
+  }
+}
+
+enum SidebarSwipe {
+  static func accepts(
+    start: CGFloat, width: CGFloat, delta: CGSize, predicted: CGFloat,
+    opening: Bool, rtl: Bool
+  ) -> Bool {
+    let sign: CGFloat = opening != rtl ? 1 : -1
+    let edge = sign > 0 ? start : width - start
+    let travel = delta.width * sign
+    // Leave the system's back gesture alone. Reject vertical scrolls and short jitter.
+    guard width > 0, edge >= (opening ? 20 : 0), edge <= min(120, width * 0.32),
+      travel > 32, travel > abs(delta.height) * 2
+    else { return false }
+    return travel > min(100, width * 0.22) || predicted * sign > width * 0.45
+  }
+}
+
+enum OrbMotion: String, CaseIterable {
+  case natural = "Natural"
+  case float = "Float"
+  case orbit = "Orbit"
+  case bounce = "Bounce"
+  case rock = "Rock"
+  case nod = "Nod"
+  case pulse = "Pulse"
+  case glide = "Glide"
+  case still = "Still"
+
+  struct Pose: Equatable {
+    var x = 0.0, y = 0.0, angle = 0.0, width = 1.0, height = 1.0
+  }
+  func pose(at t: Double) -> Pose {
+    let wave = sin(2 * t)
+    switch self {
+    case .natural: return Pose(height: 1 + wave * 0.012)
+    case .float: return Pose(y: 0.045 * wave, angle: 3 * cos(t))
+    case .orbit: return Pose(x: cos(2 * t) * 0.05, y: wave * 0.05, angle: wave * 6)
+    case .bounce:
+      let jump = abs(sin(3 * t))
+      let squash = pow(1 - jump, 3)
+      return Pose(y: 0.045 - jump * 0.11, width: 0.96 + squash * 0.09, height: 1 - squash * 0.13)
+    case .rock: return Pose(angle: 13 * wave)
+    case .nod:
+      let dip = pow(max(0, cos(2.5 * t)), 4)
+      return Pose(y: 0.04 * dip, angle: 4 * dip, height: 1 - 0.1 * dip)
+    case .pulse:
+      let scale = 0.97 + 0.055 * sin(4 * t)
+      return Pose(width: scale, height: scale)
+    case .glide: return Pose(x: 0.055 * wave, y: 0.025 * sin(4 * t), angle: -7 * cos(2 * t))
+    case .still: return Pose()
+    }
+  }
 }

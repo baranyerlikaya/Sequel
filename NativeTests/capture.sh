@@ -65,6 +65,7 @@ print(next(x["identifier"] for x in json.load(sys.stdin)["devicetypes"] if x["na
   # Isolated, test-only user data. The app never installs these agents.
   python3 NativeTests/sample_chat.py "$root/Library/Application Support/Conversations"
   capture channel
+  capture calculus
   capture permission
   capture mention
   capture members

@@ -30,6 +30,37 @@ enum PersonalChecks {
   }
 
   static func run() throws {
+    var draftLine = "👩🏽‍💻silİkinci"
+    let range = draftLine.range(of: "sil")!
+    let insertion = ComposerEditing.insertLine(&draftLine, at: range)
+    precondition(draftLine == "👩🏽‍💻\nİkinci" && draftLine[insertion...] == "İkinci")
+    _ = ComposerEditing.insertLine(&draftLine, at: insertion..<insertion)
+    _ = ComposerEditing.insertLine(&draftLine, at: nil)
+    precondition(draftLine == "👩🏽‍💻\n\nİkinci\n")
+    for rtl in [true, false] {
+      for opening in [true, false] {
+        let sign: CGFloat = rtl != opening ? 1 : -1
+        func accept(_ x: CGFloat, _ y: CGFloat, _ prediction: CGFloat, edge: CGFloat = 56) -> Bool {
+          SidebarSwipe.accepts(
+            start: sign > 0 ? edge : 390 - edge, width: 390,
+            delta: CGSize(width: sign * x, height: y), predicted: sign * prediction,
+            opening: opening, rtl: rtl)
+        }
+        precondition(accept(96, 5, 100) && accept(46, 5, 220))
+        precondition(!accept(46, 5, 60) && !accept(80, 120, 240) && !accept(-110, 0, -210))
+        precondition(!accept(160, 5, 250, edge: 195))
+        if opening { precondition(!accept(150, 0, 200, edge: 5)) }
+      }
+    }
+    for motion in OrbMotion.allCases {
+      let frames = (0...160).map { motion.pose(at: Double($0) / 24) }
+      precondition(
+        frames.allSatisfy {
+          abs($0.x) < 0.1 && abs($0.y) < 0.1 && abs($0.angle) < 15 && (0.8...1.1).contains($0.width)
+            && (0.8...1.1).contains($0.height)
+        })
+      precondition(frames.allSatisfy { $0 == frames[0] } == (motion == .still))
+    }
     try modelChoices()
     let duplicate = Connection(model: "a", models: ["b", "b", "a", "", " c "])
     precondition(duplicate.available == ["a", "b", "c"], "Duplicate catalog rows")
@@ -57,6 +88,12 @@ enum PersonalChecks {
       }
       for step in 0...160 {
         let shape = OrbGeometry(mood: mood, t: Double(step) / 24, energy: 1.5, speaking: true)
+        for side in [-1.0, 1.0] {
+          let eye = shape.eye(side)
+          precondition(
+            eye.count == 3
+              && eye.allSatisfy { (0...100).contains($0.x) && (0...100).contains($0.y) })
+        }
         for i in 0..<96 {
           let point = shape.edge(i)
           precondition((0...100).contains(point.x) && (0...100).contains(point.y))

@@ -122,7 +122,11 @@ struct ChatWindow: View {
   }
   private var navigation: some View {
     NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-      history.navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
+      history.modifier(
+        SidebarGesture(opening: false) {
+          withAnimation(reduced ? nil : .snappy(duration: 0.26)) { compactColumn = .detail }
+        }
+      ).navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
     } detail: {
       detail.id(page)
         .transition(reduced ? .identity : .opacity.combined(with: .scale(scale: 0.985)))
@@ -144,8 +148,10 @@ struct ChatWindow: View {
         case "agents": navigate(.agents)
         case "editor": navigate(.editor)
         case "history": compactColumn = .sidebar
+        case "calculus":
+          if let chat = store.chats.first(where: { $0.title == "Calculus" }) { store.open(chat) }
         case "channel", "members", "mention", "permission":
-          if let chat = store.chats.first {
+          if let chat = store.chats.first(where: { $0.members != nil }) {
             store.open(chat)
             if ProcessInfo.processInfo.environment["SEQUEL_SCREEN"] == "members" {
               panel = .participants
@@ -272,7 +278,7 @@ struct ChatWindow: View {
 
   private func newChat() {
     showConversation()
-    store.open()
+    store.openNewDraft()
   }
 
   private var history: some View {
@@ -311,7 +317,7 @@ struct ChatWindow: View {
       rename = chat
     }
     Button(chat.pinned ? "Unpin" : "Pin", systemImage: chat.pinned ? "pin.slash" : "pin") {
-      var changed = chat
+      guard var changed = store.chats.first(where: { $0.id == chat.id }) else { return }
       changed.pinned.toggle()
       store.save(changed)
     }
@@ -320,73 +326,75 @@ struct ChatWindow: View {
   }
 
   private var conversation: some View {
-    Conversation(store: store, panel: destination, typing: $typing)
-      .toolbarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .principal) {
+    Conversation(store: store, panel: destination, typing: $typing) {
+      typing = false
+      withAnimation(reduced ? nil : .snappy(duration: 0.26)) { compactColumn = .sidebar }
+    }
+    .toolbarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .principal) {
+        Button {
+          panel = store.current.members == nil ? .models : .participants
+        } label: {
+          HStack(spacing: 4) {
+            if store.current.members != nil {
+              Image(systemName: store.current.symbol ?? "number")
+            } else if store.temporary {
+              Image(systemName: "lock").accessibilityLabel("Temporary session")
+            }
+            Text(store.current.members == nil ? store.defaultName : store.current.title)
+              .lineLimit(1).truncationMode(.tail)
+            if store.historyAllowed {
+              Image(systemName: "bubble.left.and.bubble.right").accessibilityLabel(
+                "Chat access enabled")
+            }
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(.secondary)
+          }.font(.subheadline.weight(.medium))
+            .frame(maxWidth: width == .compact ? 124 : 200, minHeight: 44)
+            .contentShape(Rectangle()).contentTransition(.opacity)
+            .animation(reduced ? nil : .smooth(duration: 0.2), value: store.defaultName)
+        }.buttonStyle(.plain)
+      }
+      ToolbarItemGroup(placement: .topBarTrailing) {
+        if store.current.messages.isEmpty && store.current.members == nil {
           Button {
-            panel = store.current.members == nil ? .models : .participants
+            store.toggleTemporary()
           } label: {
-            HStack(spacing: 4) {
-              if store.current.members != nil {
-                Image(systemName: store.current.symbol ?? "number")
-              } else if store.temporary {
-                Image(systemName: "lock").accessibilityLabel("Temporary session")
-              }
-              Text(store.current.members == nil ? store.defaultName : store.current.title)
-                .lineLimit(1).truncationMode(.tail)
-              if store.historyAllowed {
-                Image(systemName: "bubble.left.and.bubble.right").accessibilityLabel(
-                  "Chat access enabled")
-              }
-              Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-            }.font(.subheadline.weight(.medium))
-              .frame(maxWidth: width == .compact ? 124 : 200, minHeight: 44)
-              .contentShape(Rectangle()).contentTransition(.opacity)
-              .animation(reduced ? nil : .smooth(duration: 0.2), value: store.defaultName)
-          }.buttonStyle(.plain)
+            Label(
+              store.temporary ? "Exit temporary chat" : "Temporary chat",
+              systemImage: store.temporary
+                ? "checkmark.circle.fill" : "bubble.left.and.text.bubble.right")
+          }.disabled(store.busy)
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-          if store.current.messages.isEmpty && store.current.members == nil {
-            Button {
-              store.open(temporary: !store.temporary)
-            } label: {
-              Label(
-                store.temporary ? "Exit temporary chat" : "Temporary chat",
-                systemImage: store.temporary
-                  ? "checkmark.circle.fill" : "bubble.left.and.text.bubble.right")
-            }.disabled(store.busy)
-          }
-          Menu {
-            if !store.temporary {
-              if store.historyAllowed {
-                Button("Revoke chat access", systemImage: "lock.fill") {
-                  store.setHistoryAccess(false)
-                }
-              } else {
-                Button("Use other chats…", systemImage: "bubble.left.and.bubble.right") {
-                  store.askForHistory = true
-                }
+        Menu {
+          if !store.temporary {
+            if store.historyAllowed {
+              Button("Revoke chat access", systemImage: "lock.fill") {
+                store.setHistoryAccess(false)
+              }
+            } else {
+              Button("Use other chats…", systemImage: "bubble.left.and.bubble.right") {
+                store.askForHistory = true
               }
             }
-            if (!store.current.messages.isEmpty || store.current.members != nil) && !store.temporary
-            {
-              Section(store.current.title) { chatActions(store.current) }
-            }
-            Button("Settings", systemImage: "gearshape") { panel = .settings }
-            #if SWIFT_PACKAGE
-              Section("Playground") {
-                Toggle(isOn: $phoneWidth) {
-                  Label("Phone width", systemImage: "iphone")
-                }
-              }
-            #endif
-          } label: {
-            Label("More", systemImage: "ellipsis")
           }
+          if (!store.current.messages.isEmpty || store.current.members != nil) && !store.temporary {
+            Section(store.current.title) { chatActions(store.current) }
+          }
+          Button("Settings", systemImage: "gearshape") { panel = .settings }
+          #if SWIFT_PACKAGE
+            Section("Playground") {
+              Toggle(isOn: $phoneWidth) {
+                Label("Phone width", systemImage: "iphone")
+              }
+            }
+          #endif
+        } label: {
+          Label("More", systemImage: "ellipsis")
         }
       }
+    }
   }
 }
 
@@ -454,6 +462,7 @@ struct History<Actions: View>: View {
     }
     List {
       Button(action: newChat) { Label("New chat", systemImage: "square.and.pencil") }
+        .disabled(store.busy)
         .keyboardShortcut("n")
       if query.isEmpty {
         projects
@@ -570,5 +579,30 @@ struct History<Actions: View>: View {
           .keyboardShortcut(",")
       }.padding(.horizontal, 16).padding(.bottom, 8)
     }
+  }
+}
+
+struct SidebarGesture: ViewModifier {
+  let opening: Bool
+  let action: () -> Void
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.layoutDirection) private var direction
+  @State private var width: CGFloat = 0
+  func body(content: Content) -> some View {
+    content.onGeometryChange(for: CGFloat.self) {
+      $0.size.width
+    } action: {
+      width = $0
+    }
+    .simultaneousGesture(
+      DragGesture(minimumDistance: 22).onEnded { drag in
+        if SidebarSwipe.accepts(
+          start: drag.startLocation.x, width: width,
+          delta: drag.translation, predicted: drag.predictedEndTranslation.width,
+          opening: opening, rtl: direction == .rightToLeft)
+        {
+          action()
+        }
+      }, isEnabled: sizeClass == .compact)
   }
 }

@@ -7,6 +7,8 @@ struct Conversation: View {
   @Binding var panel: Panel?
   var typing: FocusState<Bool>.Binding
 
+  let showHistory: () -> Void
+  @State private var scrolling = false
   @State private var systemRequest: ActionRequest?
   @State private var nearEnd = true
   @State private var speech = Dictation()
@@ -51,6 +53,8 @@ struct Conversation: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .clipped()
+      .contentShape(Rectangle())
+      .modifier(SidebarGesture(opening: true, action: showHistory))
       VStack(spacing: 0) {
         ChatInsights(store: store)
         composer
@@ -65,6 +69,7 @@ struct Conversation: View {
     .animation(reduced ? nil : .easeOut(duration: 0.18), value: store.current.id)
     .onChange(of: store.current.id) { _, _ in
       nearEnd = true
+      scrolling = false
       speech.stop()
     }
     .onChange(of: phase) { _, next in if next != .active { speech.stop() } }
@@ -204,6 +209,9 @@ struct Conversation: View {
         .padding(.horizontal, width == .compact ? 12 : 20)
         .frame(maxWidth: .infinity)
       }
+      .onScrollPhaseChange { _, phase in
+        scrolling = phase == .interacting || phase == .tracking || phase == .decelerating
+      }
       .scrollDismissesKeyboard(.interactively)
       .defaultScrollAnchor(.bottom, for: .initialOffset)
       .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -222,7 +230,7 @@ struct Conversation: View {
         }
       }
       .onChange(of: store.partial) { _, _ in
-        if follow && nearEnd { reader.scrollTo("end", anchor: .bottom) }
+        if follow && nearEnd && !scrolling { reader.scrollTo("end", anchor: .bottom) }
       }
       .overlay(alignment: .bottom) {
         if !nearEnd {
@@ -241,7 +249,8 @@ struct Conversation: View {
         HStack(spacing: 9) {
           AgentAvatar(
             style: store.agents.first { $0.id == agent.id }?.style ?? AgentStyle(), size: 29,
-            speaking: store.busy && item.id == store.responseID)
+            speaking: store.busy && item.id == store.responseID,
+            animateIdle: !store.busy && !scrolling && item.id == store.current.messages.last?.id)
           VStack(alignment: .leading, spacing: 2) {
             Text(agent.name).font(.subheadline.weight(.semibold))
             if let backup = item.backupUsed {
@@ -261,9 +270,17 @@ struct Conversation: View {
                 .clipShape(.rect(cornerRadius: 20))
             }
             if !item.text.isEmpty {
-              Text(item.text).font(.system(size: size * fontScale)).lineSpacing(max(1, spacing - 2))
-                .padding(.horizontal, 16).padding(.vertical, 11)
-                .background(Color(white: 0.14), in: .rect(cornerRadius: 22))
+              Group {
+                if RichAnswer.hasFormula(item.text) {
+                  RichAnswer(
+                    text: item.text, streaming: false, size: size * fontScale, spacing: spacing)
+                } else {
+                  Text(item.text).font(.system(size: size * fontScale)).lineSpacing(
+                    max(1, spacing - 2))
+                }
+              }
+              .padding(.horizontal, 16).padding(.vertical, 11)
+              .background(Color(white: 0.14), in: .rect(cornerRadius: 22))
             }
           }.padding(.leading, width == .compact ? 26 : 44)
         } else if store.busy && item.id == store.responseID && item.text.isEmpty {
@@ -376,6 +393,7 @@ struct Conversation: View {
           ) {
             if store.canSend && !store.busy && !speech.listening { performAction() }
           }
+          .id(store.current.id)
           if !store.busy && !speech.listening && !store.draft.isEmpty
             && width == .regular
           {

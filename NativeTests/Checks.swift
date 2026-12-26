@@ -56,8 +56,22 @@ struct Checks {
         title: "Travel", messages: [Message(text: "Istanbul ferry schedule", fromUser: true)])
       store.save(other)
       store.draft = "Which ferry?"
+      store.photo = Data([1, 2])
+      store.toggleTemporary()
+      precondition(store.temporary && store.draft.isEmpty && store.photo == nil)
+      store.draft = "private"
+      store.toggleTemporary()
+      precondition(
+        !store.temporary && store.draft == "Which ferry?" && store.photo == Data([1, 2]))
+      store.open(other)
+      store.openNewDraft()
+      precondition(store.draft == "Which ferry?" && store.photo == Data([1, 2]))
+      store.photo = nil
+      store.draft = ""
       var prompt = Chat()
       prompt.append(Message(text: "Which ferry?", fromUser: true))
+      precondition(
+        prompt.request(for: Workspace.localAssistant).messages.map(\.text) == ["Which ferry?"])
       store.open(prompt)
       precondition(!store.contextualRequest(for: nil).transcript.contains("Istanbul"))
       store.setHistoryAccess(true)

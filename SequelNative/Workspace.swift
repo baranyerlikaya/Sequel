@@ -73,6 +73,7 @@ final class Workspace {
   var proposedJob: Schedule?
   private var job: Task<Void, Never>?
   private var run = UUID()
+  private var unsent: (chat: Chat, text: String, photo: Data?)?
   private var drafts: [UUID: String] = [:]
   private var photos: [UUID: Data] = [:]
   var ticket: PendingReply? { library.pendingReplies?.first { $0.chat == current.id } }
@@ -346,6 +347,25 @@ final class Workspace {
     return request
   }
 
+  func openNewDraft() {
+    guard !busy else { return }
+    if !temporary && current.messages.isEmpty && current.members == nil { return }
+    if let pending = unsent {
+      unsent = nil
+      open(pending.chat)
+      draft = pending.text
+      photo = pending.photo
+    } else {
+      open()
+    }
+  }
+
+  func toggleTemporary() {
+    guard !busy, current.messages.isEmpty, current.members == nil else { return }
+    // Never copy private text or attachments back into the regular draft.
+    if temporary { openNewDraft() } else { open(temporary: true) }
+  }
+
   func open(_ chat: Chat = Chat(), temporary: Bool = false) {
     pendingAction = nil
     askForHistory = false
@@ -353,6 +373,8 @@ final class Workspace {
     if !self.temporary && (!current.messages.isEmpty || current.members != nil) {
       drafts[current.id] = draft
       photos[current.id] = photo
+    } else if !self.temporary && (!draft.isEmpty || photo != nil) {
+      unsent = (current, draft, photo)
     }
     current = chat
     liveReport = TokenReport()
