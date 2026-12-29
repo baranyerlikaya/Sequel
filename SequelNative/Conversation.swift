@@ -164,8 +164,6 @@ struct Conversation: View {
         } else {
           if !store.temporary {
             Image("WelcomeMark").resizable().scaledToFit().frame(width: 68, height: 68)
-              .scaleEffect(1.72, anchor: UnitPoint(x: 0.49, y: 0.48))
-              .mask { SymbolMask().fill(style: FillStyle(eoFill: true)) }
               .phaseAnimator([false, true]) { mark, up in
                 mark.scaleEffect(up && !reduced ? 1.035 : 1)
                   .offset(y: up && !reduced ? -3 : 0)
