@@ -14,6 +14,12 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.13
+
+Attach up to five documents per turn. Tap a filename to inspect the extracted text and use × to remove a draft attachment. Sending documents without a question requests a summary. File text stays separate from the editable message, shared transcript and title generator. Selected providers receive extracted text, not original files. The combined limit is 100 KB. Model context limits may be smaller.
+
+In a channel with multiple members, enable **Team** for one message. Members respond in order and the lead synthesizes their findings. Each member can use its own provider and backups. Each call can incur charges. Only the lead can propose actions. Use Retry after interruption to continue from the first unfinished member.
+
 ## Sequel 2.12
 
 ### iCloud Sync
@@ -149,7 +155,7 @@ Open **Agents** in the sidebar. Create an agent with your own name and instructi
 
 Tap the avatar to customize a two-eyed shape. Select one of 14 moods and 12 colors, select a symbol or choose a photo and adjust its framing. Choose Natural, Float, Orbit, Bounce, Rock, Nod, Pulse, Glide or Still. System Reduce Motion disables portrait animation. Set a greeting, context, example replies and generation preferences. Swipe an agent to start a direct chat or long-press to duplicate a profile.
 
-Tap **+** beside Channels to select members. Choose one lead. Only the lead responds, including on retry. Tap the channel name to change the lead or membership. The new lead and its configured providers can receive the existing channel history and attachments on the next request.
+Tap **+** beside Channels to select members. Choose one lead. By default only the lead responds. Team is optional for each message. Tap the channel name to change the lead or membership. The new lead and its configured providers can receive the existing channel history and attachments on the next request.
 
 ## Graph
 

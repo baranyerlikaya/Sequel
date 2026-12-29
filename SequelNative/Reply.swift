@@ -102,6 +102,9 @@ enum Reply {
     update: @escaping @MainActor (String) -> Void
   ) async throws -> String {
     var answer = ""
+    let clock = ContinuousClock()
+    var nextUpdate = clock.now
+    var pending = false
     if let service {
       var request = try await AccountSession.shared.request(service)
       request.httpBody = try service.body(for: chat.messages, agent: agent)
@@ -140,7 +143,13 @@ enum Reply {
         }
         if !token.isEmpty {
           answer += token
-          await update(answer)
+          if clock.now >= nextUpdate {
+            await update(answer)
+            nextUpdate = clock.now.advanced(by: .milliseconds(33))
+            pending = false
+          } else {
+            pending = true
+          }
         }
       }
     } else {
@@ -156,6 +165,7 @@ enum Reply {
         await update(answer)
       }
     }
+    if pending { await update(answer) }
     guard !answer.isEmpty else { throw ChatFailure.empty }
     return answer
   }

@@ -1,5 +1,4 @@
 import FoundationModels
-import PDFKit
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,6 +8,7 @@ struct Attachments: View {
   @Binding var panel: Panel?
   @State private var photo: PhotosPickerItem?
   @State private var importing = false
+  @State private var selection: [URL] = []
   @State private var error: String?
   @State private var job: Schedule?
 
@@ -26,7 +26,15 @@ struct Attachments: View {
               Label("Channel context", systemImage: "number")
             }
           }
-          Button("PDF or text file", systemImage: "doc") { importing = true }
+          if selection.isEmpty {
+            Button("PDF or text file", systemImage: "doc") { importing = true }
+          } else {
+            ProgressView("Reading documents…")
+          }
+          Text(
+            "Up to 5 files, 100 KB of text total. Selectable PDF text or UTF-8 content is shared when you send."
+          )
+          .font(.caption).foregroundStyle(.secondary)
           NavigationLink {
             InsertText(store: store, notes: true, close: { panel = nil })
           } label: {
@@ -67,46 +75,42 @@ struct Attachments: View {
       }
       .fileImporter(
         isPresented: $importing,
-        allowedContentTypes: [.plainText, .json, .commaSeparatedText, .pdf]
+        allowedContentTypes: [.plainText, .json, .commaSeparatedText, .pdf],
+        allowsMultipleSelection: true
       ) { result in
         do {
-          let url = try result.get()
-          let access = url.startAccessingSecurityScopedResource()
-          defer { if access { url.stopAccessingSecurityScopedResource() } }
-          if url.pathExtension.lowercased() == "pdf" {
-            guard let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              bytes <= 15_000_000,
-              let pdf = PDFDocument(url: url), !pdf.isLocked, pdf.pageCount <= 200
-            else {
-              error = "Choose an unlocked PDF up to 15 MB and 200 pages."
-              return
-            }
-            var text = ""
-            for page in 0..<pdf.pageCount {
-              text += "\n" + (pdf.page(at: page)?.string ?? "")
-              if text.utf8.count > 100_000 {
-                error = "Choose a shorter PDF with up to 100 KB of text."
-                return
-              }
-            }
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-              error = "This PDF has no selectable text."
-              return
-            }
-            store.draft += "\n" + url.lastPathComponent + text
-            panel = nil
-            return
-          }
-          let file = try FileHandle(forReadingFrom: url)
-          defer { try? file.close() }
-          let data = try file.read(upToCount: 100_001) ?? Data()
-          guard data.count <= 100_000, let text = String(data: data, encoding: .utf8) else {
-            error = String(localized: "Choose a UTF-8 text file under 100 KB.")
-            return
-          }
-          store.draft += "\n" + url.lastPathComponent + "\n" + text
-          panel = nil
+          error = nil
+          selection = try result.get()
         } catch { self.error = error.localizedDescription }
+      }
+      .disabled(!selection.isEmpty)
+      .task(id: selection) {
+        guard !selection.isEmpty else { return }
+        let chat = store.current.id
+        let urls = selection
+        let existing = store.files
+        let work = Task.detached(priority: .userInitiated) {
+          try DocumentReader.read(urls, existing: existing)
+        }
+        do {
+          let files = try await withTaskCancellationHandler {
+            try await work.value
+          } onCancel: {
+            work.cancel()
+          }
+          try Task.checkCancellation()
+          guard store.current.id == chat, store.files == existing else {
+            selection = []
+            return
+          }
+          store.files = files
+          panel = nil
+        } catch {
+          if !Task.isCancelled {
+            selection = []
+            self.error = error.localizedDescription
+          }
+        }
       }
       .task(id: photo) {
         guard let photo else { return }

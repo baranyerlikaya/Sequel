@@ -2,10 +2,36 @@ import Foundation
 
 @main
 struct Checks {
+  static func checkFiles(in folder: URL) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appendingPathComponent("report.txt")
+    defer { try? FileManager.default.removeItem(at: url) }
+    func reject(_ urls: [URL], existing: [ChatFile] = []) throws {
+      do {
+        _ = try DocumentReader.read(urls, existing: existing)
+        preconditionFailure("Accepted invalid documents")
+      } catch is DocumentReader.Issue {}
+    }
+    try Data("İstanbul".utf8).write(to: url)
+    let files = try DocumentReader.read([url], existing: [])
+    precondition(files.count == 1 && files[0].text == "İstanbul" && files[0].name == "report.txt")
+    try reject([url], existing: files)
+    try reject(Array(repeating: url, count: 6))
+    for bytes in [Data(), Data([255]), Data([0]), Data(repeating: 65, count: 100_001)] {
+      try bytes.write(to: url)
+      try reject([url])
+    }
+    try Data(repeating: 65, count: 100_000).write(to: url)
+    let full = try DocumentReader.read([url], existing: [])
+    precondition(full.first?.text.utf8.count == 100_000)
+    try reject([url], existing: files)
+  }
+
   @MainActor static func main() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let archive = Archive(folder: folder)
+    try checkFiles(in: folder)
     let initial = try archive.read()
     precondition(initial.isEmpty)
     try UpdateChecks.protocols()
@@ -45,6 +71,19 @@ struct Checks {
     let items = json["messages"] as! [[String: Any]]
     let parts = items[0]["content"] as! [[String: Any]]
     precondition(parts.count == 2 && parts[1]["type"] as? String == "image_url")
+    let file = ChatFile(name: "sample.txt", text: "hidden-document-content")
+    let question = Message(text: "Review", fromUser: true, files: [file])
+    let attached = Chat(messages: [question])
+    precondition(
+      attached.devicePrompt.contains(file.text) && !attached.transcript.contains(file.text))
+    let decoded = try JSONDecoder().decode(Chat.self, from: JSONEncoder().encode(attached))
+    precondition(decoded == attached)
+    for api in ProviderAPI.allCases {
+      var provider = server
+      provider.api = api
+      let payload = try provider.body(for: attached.messages)
+      precondition(String(decoding: payload, as: UTF8.self).contains(file.text))
+    }
     let stream = [
       ": heartbeat", #"data: {"choices":[{"delta":{"content":"Hello"}}]}"#, "data: [DONE]",
     ]
@@ -253,6 +292,33 @@ struct Checks {
       while store.busy { await Task.yield() }
       precondition(
         store.current.messages.compactMap(\.agent) == [second.attribution])
+      store.files = [file]
+      store.draft = "Compare"
+      store.open()
+      precondition(store.files.isEmpty)
+      store.open(thread)
+      precondition(store.files == [file] && store.draft == "Compare")
+      store.sendToTeam = true
+      store.send()
+      while store.busy { await Task.yield() }
+      let collaboration = store.current
+      precondition(
+        collaboration.messages.suffix(2).compactMap(\.agent) == [
+          first.attribution, second.attribution,
+        ])
+      precondition(store.files.isEmpty && !store.sendToTeam && store.remaining.isEmpty)
+      precondition(
+        collaboration.messages[2].text == "Compare" && collaboration.messages[2].files == [file])
+      var paused = collaboration
+      paused.messages.removeLast()
+      store.open(paused)
+      precondition(store.remaining == [second])
+      let final = paused.request(for: second).messages.last!
+      precondition(final.promptText.contains(file.text) && final.text.contains(first.name))
+      store.generate()
+      while store.busy { await Task.yield() }
+      precondition(store.current.messages.count == collaboration.messages.count)
+      store.open(thread)
       var renamed = first
       renamed.name = "Updated " + suffix
       try store.saveAgent(renamed)

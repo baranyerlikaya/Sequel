@@ -252,7 +252,7 @@ struct ChannelSheet: View {
             Text("Create your first agent to start a channel.")
           } else {
             Text(
-              "Only the lead receives your prompt and replies. Choose another lead to change the speaker."
+              "The lead replies by default. Turn on Team before sending to include all members and have the lead summarize."
             )
           }
         }

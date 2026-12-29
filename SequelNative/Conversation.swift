@@ -26,6 +26,7 @@ struct Conversation: View {
   @AppStorage("chatScale") private var fontScale = 1.0
   @AppStorage("spacing") private var spacing = 5.0
   @ScaledMetric(relativeTo: .body) private var size: CGFloat = 17
+  @State private var preview: ChatFile?
   @State private var copied: UUID?
   @State private var graphNote: GraphNote?
   @State private var noteFailure: String?
@@ -94,6 +95,16 @@ struct Conversation: View {
         AppSession.refresh(store.library.tasks)
         Task { await ScheduleRunner.notify(saved, requestPermission: true) }
         store.proposedJob = nil
+      }
+    }
+    .sequelSheet(item: $preview) { file in
+      NavigationStack {
+        ScrollView {
+          Text(verbatim: file.text).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .navigationTitle(file.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Done") { preview = nil } }
       }
     }
     .sequelSheet(item: $graphNote) { note in
@@ -274,6 +285,9 @@ struct Conversation: View {
       Group {
         if item.fromUser {
           VStack(alignment: .trailing, spacing: 6) {
+            ForEach(item.files ?? []) { file in
+              fileLabel(file)
+            }
             if let data = item.photo, let uiImage = UIImage(data: data) {
               Image(uiImage: uiImage).resizable().scaledToFit().frame(maxHeight: 212)
                 .clipShape(.rect(cornerRadius: 20))
@@ -365,6 +379,21 @@ struct Conversation: View {
     if touch { UINotificationFeedbackGenerator().notificationOccurred(.success) }
   }
 
+  private func fileLabel(_ file: ChatFile) -> some View {
+    Button {
+      preview = file
+    } label: {
+      Label {
+        Text(verbatim: file.name).lineLimit(1).truncationMode(.middle)
+      } icon: {
+        Image(systemName: "doc.text")
+      }
+      .font(.subheadline.weight(.medium))
+      .padding(.horizontal, 12).padding(.vertical, 9)
+      .background(.thinMaterial, in: .capsule)
+    }.buttonStyle(.plain)
+  }
+
   private var composer: some View {
     HStack(alignment: .bottom, spacing: 8) {
       Button {
@@ -381,6 +410,34 @@ struct Conversation: View {
       }
       .padding(.bottom, 1)
       VStack(alignment: .leading, spacing: 0) {
+        if store.team.count > 1 {
+          Toggle("Team · " + String(store.team.count) + " agents", isOn: $store.sendToTeam)
+            .font(.subheadline).padding(.horizontal, 14).disabled(store.busy)
+          if store.sendToTeam {
+            Text("All members receive history and files. The lead summarizes last.")
+              .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14)
+          }
+        }
+        if !store.files.isEmpty {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+              ForEach(store.files) { file in
+                HStack(spacing: 0) {
+                  fileLabel(file)
+                  Button {
+                    store.files.removeAll { $0.id == file.id }
+                  } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                  }.accessibilityLabel("Remove " + file.name)
+                }.frame(maxWidth: 245)
+              }
+            }.padding(.leading, 12)
+          }
+          if store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text("Send to summarize, or add a question.").font(.caption)
+              .foregroundStyle(.secondary).padding(.horizontal, 14)
+          }
+        }
         if let data = store.photo, let image = UIImage(data: data) {
           Button {
             store.photo = nil
