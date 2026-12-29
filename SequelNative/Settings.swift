@@ -28,7 +28,7 @@ struct SettingsView: View {
           Button {
             navigate(.sync)
           } label: {
-            Label("iCloud Sync", systemImage: "icloud")
+            Label("Device Sync", systemImage: "arrow.triangle.2.circlepath")
           }
           Button {
             navigate(.providers)

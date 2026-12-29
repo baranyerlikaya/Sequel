@@ -1,0 +1,24 @@
+services:
+  relay:
+    image: python:3.13-alpine
+    restart: unless-stopped
+    command: ["python", "-B", "/server.py"]
+    environment:
+      RELAY_PASSWORD: ${RELAY_PASSWORD:?Set RELAY_PASSWORD}
+      BIND: 0.0.0.0
+      DB: /data/workspace.db
+    volumes:
+      - ./server.py:/server.py:ro
+      - workspace:/data
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["443:443", "80:80"]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+volumes:
+  workspace:
+  certificates:

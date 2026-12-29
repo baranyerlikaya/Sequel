@@ -14,6 +14,10 @@ Version 2.0 migrates legacy native provider profiles and encrypts workspace file
 
 Each selected provider receives conversation context and attachments on send or retry. Use a vision-capable model for photos. Temporary sessions skip local history. Provider retention rules still apply. Dictation requires on-device speech support and inserts an editable draft.
 
+## Sequel 2.14
+
+**Settings → Device Sync** supports an encrypted HTTPS relay or compatible WebDAV file, including in Swift Playgrounds and the unsigned Codemagic build. See the [setup and pairing guide](Relay/README.md). One backend runs at a time. Devices sync on opening and periodically while unlocked. Keep the generated key separate from the server password.
+
 ## Sequel 2.13
 
 Attach up to five documents per turn. Tap a filename to inspect the extracted text and use × to remove a draft attachment. Sending documents without a question requests a summary. File text stays separate from the editable message, shared transcript and title generator. Selected providers receive extracted text, not original files. The combined limit is 100 KB. Model context limits may be smaller.
@@ -24,7 +28,7 @@ In a channel with multiple members, enable **Team** for one message. Members res
 
 ### iCloud Sync
 
-Use **Settings → iCloud Sync → Sync this device** on each device. Confirm the merge using the same Apple Account with iCloud Passwords & Keychain enabled. Check the last successful sync time or tap **Sync now**. Existing local data is included. The previous WebDAV service is no longer contacted. Download any remote-only changes using the old build before upgrading. Existing files on that server are left in place.
+Use **Settings → Device Sync → Sync this device** on each device. Confirm the merge using the same Apple Account with iCloud Passwords & Keychain enabled. Check the last successful sync time or tap **Sync now**. Existing local data is included. The previous WebDAV service is no longer contacted. Download any remote-only changes using the old build before upgrading. Existing files on that server are left in place.
 
 Saved chats and attachments, channels, folders, projects, agents, avatars, default agent, models, provider profiles, API keys, MCP servers and tokens, snippets, graph notes and layout, jobs and their results, usage, diagnostics, limits and display and keyboard preferences sync. Sequel encrypts the workspace with AES-GCM on the device before placing it in the account’s private CloudKit database. The workspace encryption key travels separately through iCloud Keychain. Keep access to that key. Losing it can prevent decryption on new devices.
 
@@ -36,7 +40,7 @@ Sequel checks for changes about every 12 seconds while open, unlocked and idle, 
 
 1. Enable iCloud with CloudKit on the app ID and associate **iCloud.app.sequel.nativechat**. For a different bundle identifier use its corresponding default container. Regenerate the development and distribution provisioning profiles, including those used by Codemagic. The widget needs no cloud entitlement.
 2. Build with the signed Xcode app target and **Sequel.entitlements**. On a development device enable sync and complete the first upload. In CloudKit Console verify the **SequelWorkspace** record type with **keyID** (String) and **parts** (List of Asset). Deploy the schema to Production before TestFlight or App Store distribution. Do not grant public database access.
-3. Check two signed devices in the same environment. Merge distinct local chats, edit a channel and verify photos and model settings, go offline and edit the same conversation on both, reconnect and check for a conflict copy. Verify deletions and disabled sync. Swift Playgrounds and the unsigned Codemagic build have local storage only.
+3. Check two signed devices in the same environment. Merge distinct local chats, edit a channel and verify photos and model settings, go offline and edit the same conversation on both, reconnect and check for a conflict copy. Verify deletions and disabled sync. Swift Playgrounds and the unsigned Codemagic build can use the encrypted relay.
 
 ### Keyboard
 
